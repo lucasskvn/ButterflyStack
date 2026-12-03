@@ -31,6 +31,28 @@ export function isPathInside(candidatePath: string, parentDir: string): boolean 
   return normCandidate.startsWith(normParent.endsWith(sep) ? normParent : `${normParent}${sep}`);
 }
 
+export function resolveRealpath(target: string): string {
+  const resolved = path.resolve(target);
+  const missing: string[] = [];
+  let cursor = resolved;
+  while (!fs.existsSync(cursor)) {
+    const parent = path.dirname(cursor);
+    if (parent === cursor) break;
+    missing.unshift(path.basename(cursor));
+    cursor = parent;
+  }
+  let base = cursor;
+  try {
+    base =
+      typeof fs.realpathSync.native === "function"
+        ? fs.realpathSync.native(cursor)
+        : fs.realpathSync(cursor);
+  } catch {
+    base = cursor;
+  }
+  return missing.length > 0 ? path.join(base, ...missing) : base;
+}
+
 export function pathsEqual(a: string, b: string): boolean {
   return normalizeForComparison(a) === normalizeForComparison(b);
 }
@@ -116,6 +138,51 @@ function copyDirectoryWithMarker(srcDir: string, destDir: string, version: strin
   );
 }
 
+function collectRelativeFileMap(dirPath: string): Map<string, string> {
+  const map = new Map<string, string>();
+  function walk(currentDir: string, relPrefix: string): void {
+    const entries = fs.readdirSync(currentDir, { withFileTypes: true }).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
+    for (const entry of entries) {
+      if (entry.name === MANAGED_MARKER_FILE) continue;
+      const full = path.join(currentDir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        walk(full, rel);
+      } else if (entry.isFile()) {
+        map.set(rel, full);
+      }
+    }
+  }
+  walk(dirPath, "");
+  return map;
+}
+
+function filesContentEqual(srcFile: string, destFile: string): boolean {
+  const srcBuf = fs.readFileSync(srcFile);
+  const destBuf = fs.readFileSync(destFile);
+  if (srcBuf.equals(destBuf)) return true;
+  if (!srcBuf.includes(0) && !destBuf.includes(0)) {
+    return srcBuf.toString("utf8").replace(/\r\n/g, "\n") === destBuf.toString("utf8").replace(/\r\n/g, "\n");
+  }
+  return false;
+}
+
+function areDirectoriesContentEqual(srcDir: string, destDir: string): boolean {
+  if (!fs.existsSync(srcDir) || !fs.existsSync(destDir)) return false;
+  const srcFiles = collectRelativeFileMap(srcDir);
+  const destFiles = collectRelativeFileMap(destDir);
+  if (srcFiles.size !== destFiles.size) return false;
+  for (const [rel, srcFull] of srcFiles.entries()) {
+    const destFull = destFiles.get(rel);
+    if (!destFull || !filesContentEqual(srcFull, destFull)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function installDirectory(
   srcDir: string,
   destDir: string,
@@ -181,6 +248,15 @@ export function installDirectory(
         target: absDest,
         status: "conflict",
         detail: "Existing unmanaged path prevents overwrite",
+      };
+    }
+
+    if (options.mode === "copy" && areDirectoriesContentEqual(absSrc, absDest)) {
+      return {
+        kind: options.kind,
+        target: absDest,
+        status: "unchanged",
+        detail: "Managed copy already up to date",
       };
     }
 
@@ -595,11 +671,14 @@ export function inspectManagedDirectory(
   }
 
   if (stat.isDirectory() && hasManagedMarker(absDest)) {
+    const upToDate = areDirectoriesContentEqual(absSrc, absDest);
     return {
       name,
       target: absDest,
-      status: "ok",
-      detail: "Managed copy installed",
+      status: upToDate ? "ok" : "warn",
+      detail: upToDate
+        ? "Managed copy up to date"
+        : "Managed copy is out of date; run 'bstack doctor --fix' to refresh",
     };
   }
 
@@ -658,13 +737,25 @@ export function inspectManagedFile(
   }
 
   if (stat.isFile()) {
-    const content = fs.readFileSync(absDest, "utf8");
+    const content = fs.readFileSync(absDest, "utf8").replace(/\r\n/g, "\n");
     if (content.includes(managedMarkerSuffix)) {
+      if (fs.existsSync(absSrc)) {
+        const srcNorm = fs.readFileSync(absSrc, "utf8").replace(/\r\n/g, "\n").replace(/\n+$/g, "");
+        const expected = `${srcNorm}\n\n${managedMarkerSuffix}\n`;
+        if (content !== expected) {
+          return {
+            name,
+            target: absDest,
+            status: "warn",
+            detail: "Managed file copy is out of date; run 'bstack doctor --fix' to refresh",
+          };
+        }
+      }
       return {
         name,
         target: absDest,
         status: "ok",
-        detail: "Managed file copy installed",
+        detail: "Managed file copy up to date",
       };
     }
     return {

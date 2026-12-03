@@ -6,6 +6,7 @@ import type {
   DoctorReport,
   GitWhyResult,
   ImpactResult,
+  InitWorkspaceResult,
   InstallActionStatus,
   InstallResult,
   RepoMapResult,
@@ -34,7 +35,8 @@ export function formatUsage(): string {
     "  list                  List skills, agents, hooks, and supported adapters",
     "  install               Install ButterflyStack into one or more target agents",
     "  uninstall             Remove ButterflyStack-managed assets from target agents",
-    "  doctor                Inspect installed target health",
+    "  doctor [--fix]        Inspect installed target health (and refresh/repair with --fix)",
+    "  init [--cwd <dir>]    Bootstrap AGENTS.md, PROGRESS.md, and .butterfly/config.json",
     "  stats                 Show token & byte budget breakdown across skills and adapters",
     "  eval-triggers         Verify skill trigger accuracy and description overlap",
     "  new <skill|agent> <name> [--category <cat>] [--dry-run]",
@@ -68,6 +70,7 @@ export function formatUsage(): string {
     "  --dest <path>         Override install destination base directory",
     "  --with-hooks          Wire guardrail hook configs on antigravity, claude, and cursor",
     "  --with-mcp            Wire bstack-mcp server config on antigravity, claude, cursor, gemini",
+    "  --fix                 Refresh drifted copies or missing hooks/MCP during doctor",
     "  --dry-run             Preview changes without writing to disk",
     "  --json                Emit machine-readable JSON output",
     "  -v, --version         Print version",
@@ -429,6 +432,21 @@ export function formatTriggerEval(res: TriggerEvalResult): string {
     if (!c.ok) {
       lines.push(`  [FAIL] ${c.id}: ${c.reason}`);
     }
+  }
+  return lines.join("\n");
+}
+
+export function formatInitResult(res: InitWorkspaceResult): string {
+  const tag = res.dryRun ? "[DRY-RUN]" : res.ok ? "[OK]" : "[FAIL]";
+  const lines: string[] = [`${tag} init (${res.cwd})`];
+  for (const a of res.actions) {
+    lines.push(`  ${actionTag(a.status)} ${a.kind}: ${a.path} (${a.status}: ${a.detail})`);
+  }
+  if (res.detectedGates.length > 0) {
+    lines.push(`  detected gates: ${res.detectedGates.join(", ")}`);
+  }
+  if (res.recommendedGate) {
+    lines.push(`  next: ${res.recommendedGate}`);
   }
   return lines.join("\n");
 }

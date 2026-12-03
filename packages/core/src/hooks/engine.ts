@@ -37,7 +37,17 @@ interface LoopEntry {
   targetPath: string;
 }
 
-type LoopStateMap = Record<string, LoopEntry[]>;
+interface PendingLoopWarning {
+  rule: string;
+  reason: string;
+}
+
+interface LoopSessionState {
+  history: LoopEntry[];
+  pendingWarning?: PendingLoopWarning;
+}
+
+type LoopStateMap = Record<string, LoopSessionState>;
 
 function asRecord(val: unknown): Record<string, unknown> {
   if (typeof val === "object" && val !== null && !Array.isArray(val)) {
@@ -260,9 +270,31 @@ function loadLoopState(stateFile: string): LoopStateMap {
   if (!fs.existsSync(stateFile)) return {};
   try {
     const parsed = JSON.parse(fs.readFileSync(stateFile, "utf8")) as unknown;
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as LoopStateMap;
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return {};
     }
+    const normalized: LoopStateMap = {};
+    for (const [sessionId, rawSession] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(rawSession)) {
+        normalized[sessionId] = { history: rawSession as LoopEntry[] };
+      } else if (typeof rawSession === "object" && rawSession !== null) {
+        const rec = rawSession as Record<string, unknown>;
+        const history = Array.isArray(rec["history"]) ? (rec["history"] as LoopEntry[]) : [];
+        const pendingRaw = rec["pendingWarning"];
+        const pendingWarning =
+          typeof pendingRaw === "object" &&
+          pendingRaw !== null &&
+          typeof (pendingRaw as Record<string, unknown>)["rule"] === "string" &&
+          typeof (pendingRaw as Record<string, unknown>)["reason"] === "string"
+            ? {
+                rule: (pendingRaw as Record<string, unknown>)["rule"] as string,
+                reason: (pendingRaw as Record<string, unknown>)["reason"] as string,
+              }
+            : undefined;
+        normalized[sessionId] = pendingWarning ? { history, pendingWarning } : { history };
+      }
+    }
+    return normalized;
   } catch {
   }
   return {};
@@ -277,12 +309,37 @@ function evaluateLoopBreaker(
   input: CanonicalHookInput,
   stateFile: string
 ): CanonicalHookDecision {
+  const state = loadLoopState(stateFile);
+  const existingSession = state[input.sessionId] ?? { history: [] };
+
+  if (input.eventName === "PreInvocation") {
+    const pending = existingSession.pendingWarning;
+    if (pending) {
+      delete existingSession.pendingWarning;
+      state[input.sessionId] = existingSession;
+      saveLoopState(stateFile, state);
+      return {
+        hook: "loop-breaker",
+        decision: "warn",
+        rule: pending.rule,
+        reason: pending.reason,
+        eventName: input.eventName,
+      };
+    }
+    return {
+      hook: "loop-breaker",
+      decision: "allow",
+      rule: "NO_LOOP",
+      reason: "No pending loop warning.",
+      eventName: input.eventName,
+    };
+  }
+
   const subject = input.targetPath || input.commandLine || input.toolName;
   const fingerprint = `${input.toolName}|${subject}|${input.hadError ? "err" : "ok"}`;
   const isEdit = input.targetPath.length > 0 && isWriteOrEditTool(input.toolName);
 
-  const state = loadLoopState(stateFile);
-  const history = [...(state[input.sessionId] ?? [])];
+  const history = [...existingSession.history];
   history.push({
     fingerprint,
     hadError: input.hadError,
@@ -290,8 +347,6 @@ function evaluateLoopBreaker(
     targetPath: input.targetPath,
   });
   const trimmed = history.slice(-10);
-  state[input.sessionId] = trimmed;
-  saveLoopState(stateFile, state);
 
   let failStreak = 0;
   for (let i = trimmed.length - 1; i >= 0; i--) {
@@ -300,20 +355,32 @@ function evaluateLoopBreaker(
     failStreak++;
   }
   if (failStreak >= 3) {
+    const reason = `Circuit breaker triggered (${failStreak} consecutive identical failures on '${subject}'). Stop immediately, revert failed probes, report root cause and attempts, and ask the user for direction ([circuit-breaker]).`;
+    state[input.sessionId] = {
+      history: trimmed,
+      pendingWarning: { rule: "CIRCUIT_BREAKER_LOOP", reason },
+    };
+    saveLoopState(stateFile, state);
     return {
       hook: "loop-breaker",
       decision: "warn",
       rule: "CIRCUIT_BREAKER_LOOP",
-      reason: `Circuit breaker triggered (${failStreak} consecutive identical failures on '${subject}'). Stop immediately, revert failed probes, report root cause and attempts, and ask the user for direction ([circuit-breaker]).`,
+      reason,
       eventName: input.eventName,
     };
   }
   if (failStreak === 2) {
+    const reason = `2 consecutive identical failures on '${subject}'. Attack the premise: list the shared unverified assumption behind attempts 1-2 and run a direct falsification check before attempt 3 ([circuit-breaker]).`;
+    state[input.sessionId] = {
+      history: trimmed,
+      pendingWarning: { rule: "ATTACK_THE_PREMISE", reason },
+    };
+    saveLoopState(stateFile, state);
     return {
       hook: "loop-breaker",
       decision: "warn",
       rule: "ATTACK_THE_PREMISE",
-      reason: `2 consecutive identical failures on '${subject}'. Attack the premise: list the shared unverified assumption behind attempts 1-2 and run a direct falsification check before attempt 3 ([circuit-breaker]).`,
+      reason,
       eventName: input.eventName,
     };
   }
@@ -326,15 +393,24 @@ function evaluateLoopBreaker(
       editStreak++;
     }
     if (editStreak >= 5) {
+      const reason = `Loop detected (${editStreak} consecutive edits to '${input.targetPath}' with no verification run). Pause and verify behavior before editing again.`;
+      state[input.sessionId] = {
+        history: trimmed,
+        pendingWarning: { rule: "CONSECUTIVE_EDIT_CHURN", reason },
+      };
+      saveLoopState(stateFile, state);
       return {
         hook: "loop-breaker",
         decision: "warn",
         rule: "CONSECUTIVE_EDIT_CHURN",
-        reason: `Loop detected (${editStreak} consecutive edits to '${input.targetPath}' with no verification run). Pause and verify behavior before editing again.`,
+        reason,
         eventName: input.eventName,
       };
     }
   }
+
+  state[input.sessionId] = { history: trimmed };
+  saveLoopState(stateFile, state);
 
   return {
     hook: "loop-breaker",
@@ -351,9 +427,20 @@ export function formatHookOutput(
 ): Record<string, unknown> {
   if (adapter === "antigravity") {
     if (result.eventName === "PostToolUse") {
+      return {};
+    }
+    if (result.eventName === "PreInvocation") {
       return result.decision === "allow"
         ? {}
-        : { loopDetected: true, rule: result.rule, reason: result.reason };
+        : {
+            injectSteps: [
+              {
+                systemMessage: {
+                  systemMessage: `[ButterflyStack ${result.rule}] ${result.reason}`,
+                },
+              },
+            ],
+          };
     }
     return {
       decision: result.decision === "warn" ? "ask" : result.decision,

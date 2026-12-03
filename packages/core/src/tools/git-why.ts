@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveRealpath } from "../fs-link.ts";
 import { runSubprocess } from "./exec.ts";
 
 export interface GitWhyCommit {
@@ -95,8 +96,9 @@ export function runGitWhy(options: {
   }
 
   const topRes = runSubprocess("git", ["rev-parse", "--show-toplevel"], { cwd: absCwd });
-  const repoTop = topRes.exitCode === 0 ? path.resolve(topRes.stdout.trim()) : absCwd;
-  const relFile = path.relative(repoTop, absFile).replace(/\\/g, "/");
+  const repoTop = resolveRealpath(topRes.exitCode === 0 ? topRes.stdout.trim() : absCwd);
+  const realAbsFile = resolveRealpath(absFile);
+  const relFile = path.relative(repoTop, realAbsFile).replace(/\\/g, "/");
 
   const hasHead = runSubprocess("git", ["rev-parse", "--verify", "HEAD"], { cwd: repoTop });
   if (hasHead.exitCode !== 0) {

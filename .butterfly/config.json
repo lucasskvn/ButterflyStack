@@ -1,0 +1,10 @@
+{
+  "slopScan": {
+    "ignorePaths": [],
+    "ignoreRulesByPath": {
+      "packages/cli/src/index.ts": [
+        "DEBUG_LOG"
+      ]
+    }
+  }
+}

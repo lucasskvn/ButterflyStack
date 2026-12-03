@@ -4,4 +4,5 @@ dist/
 Thumbs.db
 *.log
 .butterfly-tmp/
-.butterfly/
+.butterfly/*
+!.butterfly/config.json

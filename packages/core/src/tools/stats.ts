@@ -76,8 +76,8 @@ export function computeRepoStats(repoRoot: string): RepoStatsResult {
 
   const coreRaw = fs.readFileSync(path.join(absRoot, manifest.principles.core), "utf8");
   const safetyRaw = fs.readFileSync(path.join(absRoot, manifest.principles.safety), "utf8");
-  const coreBytes = Buffer.byteLength(coreRaw, "utf8");
-  const safetyBytes = Buffer.byteLength(safetyRaw, "utf8");
+  const coreBytes = Buffer.byteLength(coreRaw.replace(/\r\n/g, "\n"), "utf8");
+  const safetyBytes = Buffer.byteLength(safetyRaw.replace(/\r\n/g, "\n"), "utf8");
 
   const skills: SkillStatsEntry[] = [];
   for (const entry of manifest.skills) {

@@ -123,14 +123,26 @@ export function installAntigravityHooks(
   for (const def of defs) {
     const key = `butterfly-${def.name}`;
     const command = buildHookCommand(repoRoot, def.name, "antigravity");
-    rootObj[key] = {
-      [def.event]: [
-        {
-          matcher: def.matcher ?? "*",
-          hooks: [{ type: "command", command }],
-        },
-      ],
-    };
+    if (def.name === "loop-breaker") {
+      rootObj[key] = {
+        PostToolUse: [
+          {
+            matcher: def.matcher ?? "*",
+            hooks: [{ type: "command", command }],
+          },
+        ],
+        PreInvocation: [{ type: "command", command }],
+      };
+    } else {
+      rootObj[key] = {
+        [def.event]: [
+          {
+            matcher: def.matcher ?? "*",
+            hooks: [{ type: "command", command }],
+          },
+        ],
+      };
+    }
   }
 
   const desired = `${JSON.stringify(rootObj, null, 2)}\n`;
@@ -245,6 +257,21 @@ export function inspectAntigravityHooks(destFile: string, repoRoot: string): Doc
         status: "fail",
         detail: `Missing hook entries: ${missing.map((m) => m.name).join(", ")}`,
       };
+    }
+    const loopDef = defs.find((d) => d.name === "loop-breaker");
+    if (loopDef) {
+      const loopEntry = asPlainObject(parsed["butterfly-loop-breaker"]);
+      const hasPost = Array.isArray(loopEntry?.["PostToolUse"]) && loopEntry["PostToolUse"].length > 0;
+      const hasPreInv =
+        Array.isArray(loopEntry?.["PreInvocation"]) && loopEntry["PreInvocation"].length > 0;
+      if (!hasPost || !hasPreInv) {
+        return {
+          name: "hooks:hooks.json",
+          target: absDest,
+          status: "warn",
+          detail: "butterfly-loop-breaker missing PostToolUse or PreInvocation handler; run 'bstack doctor --fix'",
+        };
+      }
     }
     return {
       name: "hooks:hooks.json",

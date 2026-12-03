@@ -19,12 +19,23 @@ export {
   installFile,
   isPathInside,
   pathsEqual,
+  resolveRealpath,
   safeRemoveLink,
   uninstallManagedDirectory,
   uninstallManagedFile,
 } from "./fs-link.ts";
 
 export { validateRepository } from "./validator.ts";
+
+export { loadProjectConfig, matchesConfigPath } from "./config.ts";
+export type {
+  ButterflyProjectConfig,
+  ImpactConfig,
+  SlopScanConfig,
+  VerifyConfig,
+  VerifyGateConfig,
+  VerifyGateName,
+} from "./config.ts";
 
 export {
   SECRET_RULES,
@@ -41,6 +52,7 @@ export {
   evaluateSkillTriggers,
   findSecretRuleMatch,
   getScope,
+  initWorkspace,
   isPathAllowedByScope,
   listWorktrees,
   manageHypothesisLog,
@@ -66,6 +78,8 @@ export type {
   HypothesisLogResult,
   HypothesisStatus,
   ImpactResult,
+  InitFileAction,
+  InitWorkspaceResult,
   RepoGateCandidate,
   RepoGitInfo,
   RepoMapResult,

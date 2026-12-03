@@ -17,6 +17,7 @@ import {
   evaluateSkillTriggers,
   findRepoRoot,
   getScope,
+  initWorkspace,
   listWorktrees,
   loadManifest,
   runGitWhy,
@@ -35,6 +36,7 @@ import {
   formatDoctorReports,
   formatGitWhy,
   formatImpact,
+  formatInitResult,
   formatInstallResults,
   formatListReport,
   formatRepoMap,
@@ -364,6 +366,20 @@ function main(argv: readonly string[]): number {
     return 0;
   }
 
+  if (parsed.command === "init") {
+    const res = initWorkspace({
+      cwd: targetCwd,
+      repoRoot,
+      dryRun: parsed.dryRun,
+    });
+    if (parsed.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(formatInitResult(res));
+    }
+    return res.ok ? 0 : 1;
+  }
+
   if (parsed.command === "validate") {
     const result = validateRepository(repoRoot);
     if (parsed.json) {
@@ -512,12 +528,46 @@ function main(argv: readonly string[]): number {
   }
 
   if (parsed.command === "doctor") {
-    const reports = adapters.map((adapter) => adapter.doctor(ctx));
-    const ok = reports.every((r) => r.ok);
+    const initialReports = adapters.map((adapter) => adapter.doctor(ctx));
+    if (!parsed.fix) {
+      const ok = initialReports.every((r) => r.ok);
+      if (parsed.json) {
+        console.log(JSON.stringify({ ok, reports: initialReports }, null, 2));
+      } else {
+        console.log(formatDoctorReports(initialReports));
+      }
+      return ok ? 0 : 1;
+    }
+
+    const fixTargets = adapters.filter((_, idx) => {
+      const rep = initialReports[idx];
+      return rep ? !rep.ok : true;
+    });
+    const fixResults = fixTargets.map((adapter) => adapter.install(ctx));
+    const finalReports = parsed.dryRun ? initialReports : adapters.map((adapter) => adapter.doctor(ctx));
+    const ok = parsed.dryRun
+      ? fixResults.every((r) => r.ok)
+      : finalReports.every((r) => r.ok) && fixResults.every((r) => r.ok);
+
     if (parsed.json) {
-      console.log(JSON.stringify({ ok, reports }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            ok,
+            fixed: fixResults.length > 0,
+            dryRun: parsed.dryRun,
+            fixResults,
+            reports: finalReports,
+          },
+          null,
+          2
+        )
+      );
     } else {
-      console.log(formatDoctorReports(reports));
+      if (fixResults.length > 0) {
+        console.log(formatInstallResults(fixResults));
+      }
+      console.log(formatDoctorReports(finalReports));
     }
     return ok ? 0 : 1;
   }

@@ -6,10 +6,12 @@ ButterflyStack pairs procedural `SKILL.md` workflows with deterministic CLI tool
 
 | Command | Purpose | Key Options |
 | :--- | :--- | :--- |
-| `bstack repo-map` | Detects git branch/status, language stacks, package manager, scripts, top entries, and runnable quality gates | `--cwd <dir>`, `--json` |
+| `bstack repo-map` | Detects git branch/status, language stacks, package manager, scripts, top entries, and runnable quality gates (plus `.butterfly/config.json` gates) | `--cwd <dir>`, `--json` |
 | `bstack diff-brief` | Summarizes git diff churn across `source`, `tests`, `docs`, and `config` buckets and surfaces risk signals | `--cwd <dir>`, `--base <ref>`, `--staged`, `--json` |
-| `bstack impact` | Builds a static reverse-import graph from the current diff to list impacted modules, impacted tests, and untested changed sources | `--cwd <dir>`, `--base <ref>`, `--staged`, `--json` |
-| `bstack slop-scan` | Scans added lines in git diffs (plus untracked text files) for secrets, merge conflict markers, debug logs, suppressions, inline comments (`[no-inline-comments]`), empty catches, and TODOs | `--cwd <dir>`, `--base <ref>`, `--staged`, `--strict`, `--json` |
+| `bstack impact` | Builds a polyglot static reverse-import graph (JS/TS + `tsconfig.json` aliases, Python, Go, Rust) to list impacted modules, tests, and untested changed sources | `--cwd <dir>`, `--base <ref>`, `--staged`, `--json` |
+| `bstack slop-scan` | Scans added lines in git diffs (plus untracked text files) for secrets, conflict markers, debug logs, suppressions, inline comments, empty catches, and TODOs | `--cwd <dir>`, `--base <ref>`, `--staged`, `--strict`, `--json` |
+| `bstack init` | Bootstraps `AGENTS.md` (managed rules block), starter `PROGRESS.md`, and `.butterfly/config.json` in a workspace | `--cwd <dir>`, `--dry-run`, `--json` |
+| `bstack doctor` | Verifies installed target health including copy-drift checks, and repairs stale copies or missing wiring with `--fix` | `--target <list>`, `--scope`, `--mode`, `--with-hooks`, `--with-mcp`, `--fix` |
 | `bstack git-why <file>` | Shows commit history & rationale (`git log --follow` or `-L`) for a file or line range | `--line <start:end>`, `--limit <n>`, `--cwd <dir>`, `--json` |
 | `bstack worktree <cmd>` | Lists, creates (`bstack/<name>`), and safely cleans clean isolated git worktrees for `arena` and `swarm-slice` | `--base <ref>`, `--dest <dir>`, `--cwd <dir>`, `--json` |
 | `bstack scope <cmd>` | Gets, sets, or clears the active path allowlist (`.butterfly/scope.json`) enforced by `freeze-scope` | `--cwd <dir>`, `--state-file <path>`, `--json` |
@@ -47,8 +49,15 @@ Run `bun run mcp` (or `node packages/mcp/src/index.ts`), or pass `--with-mcp` to
 4. **`freeze-scope`** (`PreToolUse`):
    - Reads active `.butterfly/scope.json` (set via `bstack scope set ...`) and blocks (`deny`, `OUT_OF_FROZEN_SCOPE`) file write/edit calls targeting paths outside the allowlist (`[strict-scope]`).
 
+### Per-Repository Configuration (`.butterfly/config.json`)
+
+Create `.butterfly/config.json` (or run `bstack init`) to customize:
+- `slopScan.ignorePaths` and `slopScan.ignoreRulesByPath` (`SECRET_EXPOSED` and `MERGE_CONFLICT_MARKER` can never be suppressed).
+- `verify.gates`: custom or overridden `validate`, `typecheck`, `lint`, `test`, or `build` commands.
+- `impact.pathAliases`: extra module path alias mappings alongside `tsconfig.json` `compilerOptions.paths`.
+
 ### Adapter Output Contracts
 
-- `antigravity` (`agy`): `PreToolUse` emits `{ decision, reason }`; `PostToolUse` emits `{}` when clean or `{ loopDetected: true, rule, reason }`.
+- `antigravity` (`agy`): `PreToolUse` emits `{ decision, reason }`; `PostToolUse` emits `{}` (recording `loop-breaker` state for the next turn); `PreInvocation` emits `{}` when clean or `{ injectSteps: [{ systemMessage: { systemMessage } }] }` when a loop warning is pending.
 - `claude` (`claude-code`): `PreToolUse` emits `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }`; `PostToolUse` emits `{}` or `{ decision: "block", reason }`.
 - `cursor`, `gemini`, `generic`: emits `{ decision, hook, rule, reason }`.

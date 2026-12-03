@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { pathsEqual } from "../fs-link.ts";
+import { pathsEqual, resolveRealpath } from "../fs-link.ts";
 import { runSubprocess } from "./exec.ts";
 
 export interface WorktreeEntry {
@@ -44,7 +44,7 @@ function resolveGitRepoRoot(cwd: string): string | null {
   if (res.exitCode !== 0 || !res.stdout.trim()) {
     return null;
   }
-  return path.resolve(res.stdout.trim());
+  return resolveRealpath(res.stdout.trim());
 }
 
 function defaultWorktreeBase(repoRoot: string): string {
@@ -175,7 +175,7 @@ export function createWorktree(options: {
   }
 
   const destBase = options.destRoot
-    ? path.resolve(options.destRoot)
+    ? resolveRealpath(options.destRoot)
     : defaultWorktreeBase(repoRoot);
   const worktreePath = path.join(destBase, options.name);
 
@@ -255,7 +255,7 @@ export function cleanWorktree(options: {
   }
 
   const expectedPath = path.join(
-    options.destRoot ? path.resolve(options.destRoot) : defaultWorktreeBase(listed.repoRoot),
+    options.destRoot ? resolveRealpath(options.destRoot) : defaultWorktreeBase(listed.repoRoot),
     options.name
   );
   const match = listed.worktrees.find(

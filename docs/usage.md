@@ -42,6 +42,12 @@ Delegate focused tasks to the 4 built-in personas under `agents/`:
 All CLI commands run via `bun packages/cli/src/index.ts <cmd>` (or `node packages/cli/src/index.ts <cmd>`). Add `--json` to any command for structured agent consumption.
 
 ```bash
+# Bootstrap AGENTS.md, PROGRESS.md, and .butterfly/config.json in a project
+bun packages/cli/src/index.ts init --cwd /path/to/your-repo
+
+# Refresh any drifted copies or missing hooks/MCP configs
+bun packages/cli/src/index.ts doctor --target antigravity --scope global --with-hooks --with-mcp --fix
+
 # Orient quickly inside any repository (stacks, branch, entry points, gates)
 bun run repo-map
 

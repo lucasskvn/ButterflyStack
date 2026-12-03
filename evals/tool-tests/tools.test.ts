@@ -14,6 +14,7 @@ import {
   createWorktree,
   evaluateSkillTriggers,
   getScope,
+  initWorkspace,
   listWorktrees,
   runGitWhy,
   runSlopScan,
@@ -239,7 +240,7 @@ describe("deterministic tools", () => {
     expect(fail.ok).toBe(false);
     expect(fail.gates.find((g) => g.gate === "lint")?.ok).toBe(true);
     expect(fail.gates.find((g) => g.gate === "test")?.ok).toBe(false);
-  }, 15_000);
+  }, 30_000);
 
   test("stats reports core budget, all skills, agents, and adapter footprints", () => {
     const stats = computeRepoStats(REPO_ROOT);
@@ -384,5 +385,156 @@ describe("deterministic tools", () => {
     expect(evalRes.failedCases).toBe(0);
     expect(evalRes.totalCases).toBeGreaterThanOrEqual(17);
     expect(evalRes.overlapWarnings).toEqual([]);
+  });
+
+  test("impact resolves tsconfig path aliases, Python, Go, and Rust imports", () => {
+    const tsRepo = initTempGitRepo("bstack-impact-ts-");
+    fs.mkdirSync(path.join(tsRepo, "src", "core"), { recursive: true });
+    fs.mkdirSync(path.join(tsRepo, "tests"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tsRepo, "tsconfig.json"),
+      `{\n  // path alias config\n  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] }, },\n}\n`,
+      "utf8"
+    );
+    fs.writeFileSync(path.join(tsRepo, "src", "core", "util.ts"), "export const u = 1;\n", "utf8");
+    fs.writeFileSync(
+      path.join(tsRepo, "src", "app.ts"),
+      "import { u } from '@/core/util';\nexport const v = u;\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(tsRepo, "tests", "app.test.ts"),
+      "import { v } from '@/app';\nexport const check = v;\n",
+      "utf8"
+    );
+    git(tsRepo, ["add", "."]);
+    git(tsRepo, ["commit", "-m", "ts alias graph"]);
+    fs.writeFileSync(path.join(tsRepo, "src", "core", "util.ts"), "export const u = 2;\n", "utf8");
+    const tsImpact = analyzeImpact({ cwd: tsRepo });
+    expect(tsImpact.impactedModules).toContain("src/app.ts");
+    expect(tsImpact.impactedTests).toContain("tests/app.test.ts");
+    expect(tsImpact.untestedChangedSources).toEqual([]);
+
+    const pyRepo = initTempGitRepo("bstack-impact-py-");
+    fs.mkdirSync(path.join(pyRepo, "pkg"), { recursive: true });
+    fs.mkdirSync(path.join(pyRepo, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(pyRepo, "pkg", "math_ops.py"), "def add(a, b):\n  return a + b\n", "utf8");
+    fs.writeFileSync(
+      path.join(pyRepo, "tests", "math_ops_test.py"),
+      "from pkg.math_ops import add\n",
+      "utf8"
+    );
+    git(pyRepo, ["add", "."]);
+    git(pyRepo, ["commit", "-m", "py graph"]);
+    fs.writeFileSync(path.join(pyRepo, "pkg", "math_ops.py"), "def add(a, b):\n  return a + b + 0\n", "utf8");
+    const pyImpact = analyzeImpact({ cwd: pyRepo });
+    expect(pyImpact.impactedTests).toContain("tests/math_ops_test.py");
+
+    const goRepo = initTempGitRepo("bstack-impact-go-");
+    fs.mkdirSync(path.join(goRepo, "internal", "calc"), { recursive: true });
+    fs.mkdirSync(path.join(goRepo, "cmd"), { recursive: true });
+    fs.writeFileSync(path.join(goRepo, "go.mod"), "module example.com/demo\n", "utf8");
+    fs.writeFileSync(path.join(goRepo, "internal", "calc", "calc.go"), "package calc\n", "utf8");
+    fs.writeFileSync(
+      path.join(goRepo, "cmd", "main.go"),
+      'package main\nimport (\n  "example.com/demo/internal/calc"\n)\n',
+      "utf8"
+    );
+    fs.writeFileSync(path.join(goRepo, "cmd", "main_test.go"), "package main\n", "utf8");
+    git(goRepo, ["add", "."]);
+    git(goRepo, ["commit", "-m", "go graph"]);
+    fs.writeFileSync(path.join(goRepo, "internal", "calc", "calc.go"), "package calc\nfunc X() {}\n", "utf8");
+    const goImpact = analyzeImpact({ cwd: goRepo });
+    expect(goImpact.impactedModules).toContain("cmd/main.go");
+    expect(goImpact.impactedTests).toContain("cmd/main_test.go");
+
+    const rsRepo = initTempGitRepo("bstack-impact-rs-");
+    fs.mkdirSync(path.join(rsRepo, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(rsRepo, "Cargo.toml"), '[package]\nname = "demo-crate"\n', "utf8");
+    fs.writeFileSync(path.join(rsRepo, "src", "core.rs"), "pub fn run() {}\n", "utf8");
+    fs.writeFileSync(path.join(rsRepo, "src", "lib.rs"), "pub mod core;\n", "utf8");
+    fs.writeFileSync(
+      path.join(rsRepo, "tests", "integration.rs"),
+      "use demo_crate::core;\nfn ok() {}\n",
+      "utf8"
+    );
+    git(rsRepo, ["add", "."]);
+    git(rsRepo, ["commit", "-m", "rust graph"]);
+    fs.writeFileSync(path.join(rsRepo, "src", "core.rs"), "pub fn run() -> i32 { 1 }\n", "utf8");
+    const rsImpact = analyzeImpact({ cwd: rsRepo });
+    expect(rsImpact.impactedModules).toContain("src/lib.rs");
+    expect(rsImpact.impactedTests).toContain("tests/integration.rs");
+  });
+
+  test(".butterfly/config.json customizes slop-scan rules without weakening secrets and sets verify gates", () => {
+    const repo = initTempGitRepo("bstack-config-");
+    fs.mkdirSync(path.join(repo, ".butterfly"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".butterfly", "config.json"),
+      JSON.stringify(
+        {
+          slopScan: {
+            ignorePaths: ["src/generated/**"],
+            ignoreRulesByPath: {
+              "src/cli.ts": ["DEBUG_LOG", "SECRET_EXPOSED"],
+            },
+          },
+          verify: {
+            gates: [{ gate: "lint", command: ["node", "-e", "console.log('custom lint ok')"] }],
+          },
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+    fs.mkdirSync(path.join(repo, "src", "generated"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "generated", "out.ts"), "console.log('ignored');\n", "utf8");
+    fs.writeFileSync(path.join(repo, "src", "cli.ts"), "console.log('cli output');\n", "utf8");
+
+    const cleanCli = runSlopScan({ cwd: repo, strict: true });
+    expect(cleanCli.ok).toBe(true);
+    expect(cleanCli.findings).toEqual([]);
+
+    const fakeAws = "AKIA" + "IOSFODNN7EXAMPLE";
+    fs.writeFileSync(
+      path.join(repo, "src", "cli.ts"),
+      `console.log('cli');\nexport const k = "${fakeAws}";\n`,
+      "utf8"
+    );
+    const blockedSecret = runSlopScan({ cwd: repo, strict: true });
+    expect(blockedSecret.ok).toBe(false);
+    expect(blockedSecret.findings.some((f) => f.rule === "SECRET_EXPOSED")).toBe(true);
+    expect(blockedSecret.findings.some((f) => f.rule === "DEBUG_LOG")).toBe(false);
+
+    const verifyRes = runVerify({ cwd: repo });
+    expect(verifyRes.ok).toBe(true);
+    expect(verifyRes.gates.some((g) => g.gate === "lint" && g.source === ".butterfly/config.json")).toBe(
+      true
+    );
+  });
+
+  test("initWorkspace bootstraps AGENTS.md, PROGRESS.md, and .butterfly/config.json non-destructively", () => {
+    const dir = makeTempDir("bstack-init-");
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "starter", scripts: { test: "echo ok" } }),
+      "utf8"
+    );
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), "# Existing Project Notes\n", "utf8");
+
+    const first = initWorkspace({ cwd: dir, repoRoot: REPO_ROOT });
+    expect(first.ok).toBe(true);
+    expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("# Existing Project Notes");
+    expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("<!-- butterfly-stack:start -->");
+    expect(fs.existsSync(path.join(dir, "PROGRESS.md"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, ".butterfly", "config.json"))).toBe(true);
+    expect(first.detectedGates.some((g) => g.startsWith("test:"))).toBe(true);
+
+    const second = initWorkspace({ cwd: dir, repoRoot: REPO_ROOT });
+    expect(second.ok).toBe(true);
+    expect(second.actions.find((a) => a.kind === "rules")?.status).toBe("unchanged");
+    expect(second.actions.find((a) => a.kind === "progress")?.status).toBe("skipped");
+    expect(second.actions.find((a) => a.kind === "config")?.status).toBe("skipped");
   });
 });

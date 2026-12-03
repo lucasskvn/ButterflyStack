@@ -1,10 +1,13 @@
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   analyzeImpact,
   buildDiffBrief,
   buildRepoMap,
   clearScope,
+  findRepoRoot,
   getScope,
+  loadManifest,
   manageHypothesisLog,
   runGitWhy,
   runSlopScan,
@@ -12,6 +15,17 @@ import {
   setScope,
 } from "../../core/src/index.ts";
 import type { HypothesisStatus } from "../../core/src/index.ts";
+
+function resolveServerVersion(): string {
+  try {
+    const repoRoot = findRepoRoot(path.dirname(fileURLToPath(import.meta.url)));
+    return loadManifest(repoRoot).version;
+  } catch {
+    return "0.6.0";
+  }
+}
+
+const SERVER_VERSION = resolveServerVersion();
 
 export interface McpToolDefinition {
   name: string;
@@ -326,7 +340,7 @@ export function handleJsonRpcMessage(
         capabilities: { tools: {} },
         serverInfo: {
           name: "butterfly-stack",
-          version: "0.5.0",
+          version: SERVER_VERSION,
         },
       },
     };

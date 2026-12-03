@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { loadProjectConfig } from "../config.ts";
+import type { VerifyGateName } from "../config.ts";
 import { runSubprocess } from "./exec.ts";
 
 export interface RepoGitInfo {
@@ -11,7 +13,7 @@ export interface RepoGitInfo {
 }
 
 export interface RepoGateCandidate {
-  gate: "validate" | "typecheck" | "lint" | "test" | "build";
+  gate: VerifyGateName;
   command: string[];
   source: string;
 }
@@ -173,6 +175,23 @@ export function buildRepoMap(cwd: string): RepoMapResult {
     }
     if (stacks.includes("python")) {
       gates.push({ gate: "test", command: ["pytest"], source: "pyproject.toml" });
+    }
+  }
+
+  const projectConfig = loadProjectConfig(absCwd);
+  if (projectConfig.verify?.gates) {
+    for (const custom of projectConfig.verify.gates) {
+      const idx = gates.findIndex((g) => g.gate === custom.gate);
+      const entry: RepoGateCandidate = {
+        gate: custom.gate,
+        command: [...custom.command],
+        source: ".butterfly/config.json",
+      };
+      if (idx >= 0) {
+        gates[idx] = entry;
+      } else {
+        gates.push(entry);
+      }
     }
   }
 

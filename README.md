@@ -2,7 +2,9 @@
 
 ![ButterflyStack — Disciplined engineering rules, skills, guardrails, and deterministic tools for AI coding agents](./assets/media/hero-banner.png)
 
-[![Version](https://img.shields.io/badge/version-v0.5.0-6366F1?style=for-the-badge)](./butterfly.manifest.json)
+[![CI](https://github.com/lucasskvn/ButterflyStack/actions/workflows/ci.yml/badge.svg)](https://github.com/lucasskvn/ButterflyStack/actions/workflows/ci.yml)
+[![Version](https://img.shields.io/badge/version-v0.6.0-6366F1?style=for-the-badge)](./butterfly.manifest.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3B82F6?style=for-the-badge)](./LICENSE)
 [![Dependencies](https://img.shields.io/badge/dependencies-zero-10B981?style=for-the-badge)](#what-is-butterflystack)
 [![Runtime](https://img.shields.io/badge/runtime-Bun_1.4%2B_%7C_Node_24%2B-06B6D4?style=for-the-badge)](#what-is-butterflystack)
 [![Agents](https://img.shields.io/badge/harnesses-5_supported-8B5CF6?style=for-the-badge)](./docs/agent-compatibility.md)

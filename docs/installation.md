@@ -28,15 +28,13 @@ Run `bstack install` from inside the `ButterflyStack` repository (or pass `--des
 
 ### Antigravity (`antigravity` / `agy`)
 
-**Global plugin bundle** (recommended — installs skills, agents, always-on rules, hooks, and `bstack-mcp` into `~/.gemini/config/plugins/butterfly-stack/`):
+**Global plugin bundle** (recommended — installs skills, agents, always-on rules, hooks, and `bstack-mcp` into `~/.gemini/config/plugins/butterfly-stack/`; on Windows, bundled `skills/` automatically install as standalone managed copies so Antigravity's plugin scanner discovers all 15 skills cleanly):
 
 ```bash
-# Windows (use --mode copy so Antigravity's plugin scanner discovers all 15 skills)
-bun packages/cli/src/index.ts install --target antigravity --scope global --mode copy --with-hooks --with-mcp
-
-# macOS / Linux
 bun packages/cli/src/index.ts install --target antigravity --scope global --with-hooks --with-mcp
 ```
+
+*Package distribution (`bunx` / `npx` ready):* Once published to npm, `bstack` and `bstack-mcp` can also be invoked without cloning (`bunx --package butterfly-stack bstack ...` or `npx --package butterfly-stack bstack ...`).
 
 **Project workspace install:**
 
@@ -103,15 +101,23 @@ bun packages/cli/src/index.ts install --target antigravity,claude,cursor --scope
 | `--dest <path>` | `cwd` / `$HOME` | Override destination root directory |
 | `--with-hooks` | `false` | Wire `careful-shell`, `secret-shield`, `loop-breaker`, and `freeze-scope` (`antigravity`, `claude`, `cursor`) |
 | `--with-mcp` | `false` | Wire `butterfly-stack` MCP stdio server (`antigravity`, `claude`, `cursor`, `gemini`) |
+| `--fix` | `false` | Used with `doctor`: automatically refreshes drifted copies or repairs missing hooks/MCP entries |
 | `--dry-run` | `false` | Preview planned actions without writing files |
 | `--json` | `false` | Emit machine-readable JSON output |
 
-## Verify Health & Safe Uninstall
+## Bootstrap a Project, Verify Health & Safe Uninstall
 
-Check that all installed skills, agents, rules, hooks, and MCP entries are healthy:
+Bootstrap `AGENTS.md`, `PROGRESS.md`, and `.butterfly/config.json` in a new repository:
+
+```bash
+bun packages/cli/src/index.ts init --cwd /path/to/your-repo
+```
+
+Check that all installed skills, agents, rules, hooks, and MCP entries are healthy (add `--fix` to automatically refresh drifted copies or missing wiring):
 
 ```bash
 bun packages/cli/src/index.ts doctor --target antigravity --scope global --with-hooks --with-mcp
+bun packages/cli/src/index.ts doctor --target antigravity --scope global --with-hooks --with-mcp --fix
 ```
 
 Safely remove only ButterflyStack-managed files, blocks, hooks, and MCP entries (preserves your existing rules, settings, hooks, and other MCP servers):

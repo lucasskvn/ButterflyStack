@@ -124,6 +124,7 @@ describe("guardrail hook engine", () => {
       stateFile,
     });
     expect(first.decision.decision).toBe("allow");
+    expect(first.output).toEqual({});
 
     const second = evaluateHook({
       hookName: "loop-breaker",
@@ -133,7 +134,37 @@ describe("guardrail hook engine", () => {
     });
     expect(second.decision.decision).toBe("warn");
     expect(second.decision.rule).toBe("ATTACK_THE_PREMISE");
-    expect(second.output["loopDetected"]).toBe(true);
+    expect(second.output).toEqual({});
+
+    const preInv2 = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      rawPayload: {
+        conversationId: "sess-1",
+        hookEventName: "PreInvocation",
+        invocationNum: 2,
+      },
+      stateFile,
+    });
+    expect(preInv2.decision.decision).toBe("warn");
+    expect(preInv2.decision.rule).toBe("ATTACK_THE_PREMISE");
+    const injected2 = preInv2.output["injectSteps"] as Array<{
+      systemMessage: { systemMessage: string };
+    }>;
+    expect(injected2[0]?.systemMessage.systemMessage).toContain("ATTACK_THE_PREMISE");
+
+    const preInv2Repeat = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      rawPayload: {
+        conversationId: "sess-1",
+        hookEventName: "PreInvocation",
+        invocationNum: 3,
+      },
+      stateFile,
+    });
+    expect(preInv2Repeat.decision.decision).toBe("allow");
+    expect(preInv2Repeat.output).toEqual({});
 
     const third = evaluateHook({
       hookName: "loop-breaker",
@@ -143,7 +174,36 @@ describe("guardrail hook engine", () => {
     });
     expect(third.decision.decision).toBe("warn");
     expect(third.decision.rule).toBe("CIRCUIT_BREAKER_LOOP");
-    expect(third.output["loopDetected"]).toBe(true);
+    expect(third.output).toEqual({});
+
+    const preInv3 = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      rawPayload: {
+        conversationId: "sess-1",
+        hookEventName: "PreInvocation",
+        invocationNum: 4,
+      },
+      stateFile,
+    });
+    const injected3 = preInv3.output["injectSteps"] as Array<{
+      systemMessage: { systemMessage: string };
+    }>;
+    expect(injected3[0]?.systemMessage.systemMessage).toContain("CIRCUIT_BREAKER_LOOP");
+
+    const thirdClaude = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "claude",
+      rawPayload: {
+        session_id: "sess-claude",
+        hook_event_name: "PostToolUse",
+        tool_name: "Bash",
+        tool_input: { command: "bun test" },
+        is_error: true,
+      },
+      stateFile,
+    });
+    expect(thirdClaude.decision.decision).toBe("allow");
 
     const okCall = evaluateHook({
       hookName: "loop-breaker",
@@ -156,6 +216,18 @@ describe("guardrail hook engine", () => {
       stateFile,
     });
     expect(okCall.decision.decision).toBe("allow");
+
+    const preInvAfterOk = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      rawPayload: {
+        conversationId: "sess-1",
+        hookEventName: "PreInvocation",
+        invocationNum: 5,
+      },
+      stateFile,
+    });
+    expect(preInvAfterOk.output).toEqual({});
 
     const afterReset = evaluateHook({
       hookName: "loop-breaker",

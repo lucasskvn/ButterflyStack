@@ -173,6 +173,6 @@ describe("bstack-mcp JSON-RPC server", () => {
       expect(lines[1]?.id).toBe(2);
       expect((lines[1]?.result["tools"] as unknown[]).length).toBe(8);
       expect(lines[2]?.id).toBe(3);
-    });
+    }, 30_000);
   }
 });

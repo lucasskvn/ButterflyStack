@@ -299,12 +299,13 @@ export const antigravityAdapter: AgentAdapter = {
             ctx.dryRun
           )
         );
+        const effectiveSkillMode = process.platform === "win32" ? "copy" : ctx.mode;
         actions.push(
           ...installSkillsToDir(
             ctx.repoRoot,
             skills,
             path.join(pluginDir, "skills"),
-            ctx.mode,
+            effectiveSkillMode,
             ctx.manifest.version,
             ctx.dryRun
           )

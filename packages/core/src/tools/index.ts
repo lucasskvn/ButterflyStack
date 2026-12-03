@@ -61,3 +61,6 @@ export type {
 
 export { SECRET_RULES, findSecretRuleMatch } from "./secrets.ts";
 export type { SecretPatternRule } from "./secrets.ts";
+
+export { initWorkspace } from "./init.ts";
+export type { InitFileAction, InitWorkspaceResult } from "./init.ts";

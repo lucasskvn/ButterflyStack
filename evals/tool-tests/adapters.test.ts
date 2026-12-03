@@ -168,6 +168,9 @@ describe("adapter --with-hooks wiring", () => {
     expect(parsedProj["butterfly-careful-shell"]).toBeDefined();
     expect(parsedProj["butterfly-secret-shield"]).toBeDefined();
     expect(parsedProj["butterfly-loop-breaker"]).toBeDefined();
+    const loopHookProj = parsedProj["butterfly-loop-breaker"] as Record<string, unknown>;
+    expect(Array.isArray(loopHookProj["PostToolUse"])).toBe(true);
+    expect(Array.isArray(loopHookProj["PreInvocation"])).toBe(true);
     expect(agy.doctor(projCtx).ok).toBe(true);
     expect(agy.install(projCtx).actions.some((a) => a.kind === "hooks" && a.status === "unchanged")).toBe(true);
     expect(agy.uninstall(projCtx).ok).toBe(true);
@@ -197,6 +200,26 @@ describe("adapter --with-hooks wiring", () => {
     );
     expect(fs.existsSync(bundleHooks)).toBe(true);
     expect(agy.doctor(globalCtx).ok).toBe(true);
+
+    const copiedSkillMd = path.join(
+      globalDest,
+      ".gemini",
+      "config",
+      "plugins",
+      "butterfly-stack",
+      "skills",
+      "butterfly",
+      "SKILL.md"
+    );
+    fs.appendFileSync(copiedSkillMd, "\n<!-- local drift -->\n", "utf8");
+    const driftedDoctor = agy.doctor(globalCtx);
+    expect(driftedDoctor.ok).toBe(false);
+    expect(
+      driftedDoctor.checks.some((c) => c.name === "skill:butterfly" && c.status === "warn")
+    ).toBe(true);
+    expect(agy.install(globalCtx).ok).toBe(true);
+    expect(agy.doctor(globalCtx).ok).toBe(true);
+
     expect(agy.uninstall(globalCtx).ok).toBe(true);
   });
 

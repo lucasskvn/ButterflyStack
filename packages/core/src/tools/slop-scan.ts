@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { loadProjectConfig, matchesConfigPath } from "../config.ts";
+import type { SlopScanConfig } from "../config.ts";
 import { runSubprocess } from "./exec.ts";
 import { findSecretRuleMatch } from "./secrets.ts";
 
@@ -38,11 +40,30 @@ const IGNORED_EXTENSIONS = new Set([
   ".woff2",
 ]);
 
-function shouldIgnoreFile(filePath: string): boolean {
+const NEVER_IGNORABLE_SLOP_RULES = new Set(["SECRET_EXPOSED", "MERGE_CONFLICT_MARKER"]);
+
+function shouldIgnoreFile(filePath: string, slopConfig?: SlopScanConfig): boolean {
   const norm = filePath.replace(/\\/g, "/");
   if (IGNORED_PATH_PARTS.some((p) => norm.includes(p))) return true;
+  if (slopConfig?.ignorePaths?.some((pat) => matchesConfigPath(norm, pat))) return true;
   const ext = path.posix.extname(norm).toLowerCase();
   return IGNORED_EXTENSIONS.has(ext);
+}
+
+function isRuleIgnoredForFile(
+  filePath: string,
+  rule: string,
+  slopConfig?: SlopScanConfig
+): boolean {
+  if (NEVER_IGNORABLE_SLOP_RULES.has(rule)) return false;
+  const map = slopConfig?.ignoreRulesByPath;
+  if (!map) return false;
+  for (const [pattern, ignoredRules] of Object.entries(map)) {
+    if (matchesConfigPath(filePath, pattern) && ignoredRules.includes(rule)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isTestFile(filePath: string): boolean {
@@ -315,6 +336,7 @@ export function runSlopScan(options: {
 }): SlopScanResult {
   const absCwd = path.resolve(options.cwd);
   const strict = Boolean(options.strict);
+  const slopConfig = loadProjectConfig(absCwd).slopScan;
 
   const inside = runSubprocess("git", ["rev-parse", "--is-inside-work-tree"], { cwd: absCwd });
   if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {
@@ -376,7 +398,7 @@ export function runSlopScan(options: {
       continue;
     }
     if (rawLine.startsWith("+") && !rawLine.startsWith("+++")) {
-      if (currentFile && !shouldIgnoreFile(currentFile)) {
+      if (currentFile && !shouldIgnoreFile(currentFile, slopConfig)) {
         scannedLines++;
         scanAddedLine(currentFile, currentNewLine, rawLine.slice(1), findings);
       }
@@ -390,7 +412,7 @@ export function runSlopScan(options: {
       for (const line of statusRes.stdout.split(/\r?\n/)) {
         if (!line.startsWith("?? ")) continue;
         const relFile = line.slice(3).trim();
-        if (!relFile || shouldIgnoreFile(relFile)) continue;
+        if (!relFile || shouldIgnoreFile(relFile, slopConfig)) continue;
         const absFile = path.join(absCwd, relFile);
         if (!fs.existsSync(absFile) || !fs.statSync(absFile).isFile()) continue;
         const buf = fs.readFileSync(absFile);
@@ -405,9 +427,12 @@ export function runSlopScan(options: {
     }
   }
 
-  const errors = findings.filter((f) => f.severity === "error").length;
-  const warnings = findings.filter((f) => f.severity === "warn").length;
-  const ok = strict ? findings.length === 0 : errors === 0;
+  const filteredFindings = findings.filter(
+    (f) => !isRuleIgnoredForFile(f.file, f.rule, slopConfig)
+  );
+  const errors = filteredFindings.filter((f) => f.severity === "error").length;
+  const warnings = filteredFindings.filter((f) => f.severity === "warn").length;
+  const ok = strict ? filteredFindings.length === 0 : errors === 0;
 
   return {
     cwd: absCwd,
@@ -416,6 +441,6 @@ export function runSlopScan(options: {
     scannedLines,
     errors,
     warnings,
-    findings,
+    findings: filteredFindings,
   };
 }

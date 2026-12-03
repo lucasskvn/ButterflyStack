@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "name": "butterfly-stack",
   "displayName": "ButterflyStack",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Cross-agent software engineering skills, principles, guardrails, and deterministic tools.",
   "author": {
     "name": "Lucas Sangkhavongs"

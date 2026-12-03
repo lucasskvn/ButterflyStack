@@ -134,7 +134,7 @@ for (const runtime of ["bun", "node"] as const) {
       expect(uninstall.status).toBe(0);
       const uninstallParsed = JSON.parse(uninstall.stdout) as { ok: boolean };
       expect(uninstallParsed.ok).toBe(true);
-    });
+    }, 30_000);
 
     test("missing --target on install exits 1 with helpful message", () => {
       const res = runCli(runtime, ["install"]);
@@ -226,6 +226,58 @@ for (const runtime of ["bun", "node"] as const) {
       expect(impactRes.status).toBe(0);
       const impactParsed = JSON.parse(impactRes.stdout) as { changedFiles: string[] };
       expect(impactParsed.changedFiles).toContain("index.ts");
-    });
+
+      const initRes = runCli(runtime, ["init", "--cwd", tmpRepo, "--json"]);
+      expect(initRes.status).toBe(0);
+      const initParsed = JSON.parse(initRes.stdout) as { ok: boolean };
+      expect(initParsed.ok).toBe(true);
+      expect(fs.existsSync(path.join(tmpRepo, "PROGRESS.md"))).toBe(true);
+
+      const fixDest = makeTempDir(`bstack-fix-${runtime}-`);
+      const installFix = runCli(runtime, [
+        "install",
+        "--target",
+        "antigravity",
+        "--scope",
+        "global",
+        "--mode",
+        "copy",
+        "--with-hooks",
+        "--with-mcp",
+        "--dest",
+        fixDest,
+      ]);
+      expect(installFix.status).toBe(0);
+      const driftedFile = path.join(
+        fixDest,
+        ".gemini",
+        "config",
+        "plugins",
+        "butterfly-stack",
+        "skills",
+        "butterfly",
+        "SKILL.md"
+      );
+      fs.appendFileSync(driftedFile, "\n<!-- drift -->\n", "utf8");
+      const doctorFix = runCli(runtime, [
+        "doctor",
+        "--target",
+        "antigravity",
+        "--scope",
+        "global",
+        "--mode",
+        "copy",
+        "--with-hooks",
+        "--with-mcp",
+        "--dest",
+        fixDest,
+        "--fix",
+        "--json",
+      ]);
+      expect(doctorFix.status).toBe(0);
+      const fixParsed = JSON.parse(doctorFix.stdout) as { ok: boolean; fixed: boolean };
+      expect(fixParsed.ok).toBe(true);
+      expect(fixParsed.fixed).toBe(true);
+    }, 30_000);
   });
 }

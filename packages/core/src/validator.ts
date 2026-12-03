@@ -152,7 +152,7 @@ export function validateRepository(repoRoot: string): ValidationResult {
     });
   } else {
     const rawCore = fs.readFileSync(corePath, "utf8");
-    corePrinciplesBytes = Buffer.byteLength(rawCore, "utf8");
+    corePrinciplesBytes = Buffer.byteLength(rawCore.replace(/\r\n/g, "\n"), "utf8");
     const parsedCore = parseFrontmatter(rawCore);
     if (parsedCore.hasFrontmatter) {
       issues.push({
