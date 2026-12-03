@@ -21,6 +21,11 @@ import {
   installAntigravityHooks,
   uninstallAntigravityHooks,
 } from "./hooks-config.ts";
+import {
+  inspectMcpServerConfig,
+  installMcpServerConfig,
+  uninstallMcpServerConfig,
+} from "./mcp-config.ts";
 import type { AdapterContext, AgentAdapter } from "./types.ts";
 
 function buildAntigravityPluginJson(ctx: AdapterContext): string {
@@ -198,6 +203,16 @@ export const antigravityAdapter: AgentAdapter = {
           )
         );
       }
+      if (ctx.withMcp) {
+        actions.push(
+          installMcpServerConfig(
+            path.join(ctx.destBase, ".agents", "mcp_config.json"),
+            ctx.repoRoot,
+            ctx.dryRun,
+            "Antigravity mcp_config.json"
+          )
+        );
+      }
     } else {
       const pluginDir = getGlobalPluginDir(ctx.destBase, ctx.manifest.name);
       const pluginJsonPath = path.join(pluginDir, "plugin.json");
@@ -312,6 +327,16 @@ export const antigravityAdapter: AgentAdapter = {
             )
           );
         }
+        if (ctx.withMcp) {
+          actions.push(
+            installMcpServerConfig(
+              path.join(pluginDir, "mcp_config.json"),
+              ctx.repoRoot,
+              ctx.dryRun,
+              "Antigravity plugin mcp_config.json"
+            )
+          );
+        }
       }
     }
 
@@ -347,6 +372,13 @@ export const antigravityAdapter: AgentAdapter = {
       );
       actions.push(
         uninstallAntigravityHooks(path.join(ctx.destBase, ".agents", "hooks.json"), ctx.dryRun)
+      );
+      actions.push(
+        uninstallMcpServerConfig(
+          path.join(ctx.destBase, ".agents", "mcp_config.json"),
+          ctx.dryRun,
+          "Antigravity mcp_config.json"
+        )
       );
     } else {
       const pluginDir = getGlobalPluginDir(ctx.destBase, ctx.manifest.name);
@@ -460,6 +492,15 @@ export const antigravityAdapter: AgentAdapter = {
           )
         );
       }
+      if (ctx.withMcp) {
+        checks.push(
+          inspectMcpServerConfig(
+            path.join(ctx.destBase, ".agents", "mcp_config.json"),
+            ctx.repoRoot,
+            "Antigravity mcp_config.json"
+          )
+        );
+      }
     } else {
       const pluginDir = getGlobalPluginDir(ctx.destBase, ctx.manifest.name);
       const pluginJsonPath = path.join(pluginDir, "plugin.json");
@@ -519,6 +560,15 @@ export const antigravityAdapter: AgentAdapter = {
       if (ctx.withHooks) {
         checks.push(
           inspectAntigravityHooks(path.join(pluginDir, "hooks.json"), ctx.repoRoot)
+        );
+      }
+      if (ctx.withMcp) {
+        checks.push(
+          inspectMcpServerConfig(
+            path.join(pluginDir, "mcp_config.json"),
+            ctx.repoRoot,
+            "Antigravity plugin mcp_config.json"
+          )
         );
       }
     }

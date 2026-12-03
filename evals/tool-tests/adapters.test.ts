@@ -241,7 +241,7 @@ describe("adapter --with-hooks wiring", () => {
         hooks: { PreToolUse: unknown[]; PostToolUse: unknown[] };
       };
       expect(installed.model).toBe("sonnet");
-      expect(installed.hooks.PreToolUse.length).toBe(3);
+      expect(installed.hooks.PreToolUse.length).toBe(4);
       expect(installed.hooks.PostToolUse.length).toBe(1);
 
       expect(claude.uninstall(ctx).ok).toBe(true);
@@ -278,5 +278,144 @@ describe("adapter --with-hooks wiring", () => {
     expect(cursor.doctor(ctx).ok).toBe(true);
     expect(cursor.uninstall(ctx).ok).toBe(true);
     expect(fs.existsSync(hooksPath)).toBe(false);
+  });
+});
+
+describe("adapter --with-mcp wiring", () => {
+  test("antigravity project and global merge mcp_config.json safely", () => {
+    const agy = ALL_ADAPTERS.find((a) => a.id === "antigravity");
+    expect(agy).toBeDefined();
+    if (!agy) return;
+
+    const projDest = makeTempDest("agy-mcp-proj");
+    const projMcp = path.join(projDest, ".agents", "mcp_config.json");
+    fs.mkdirSync(path.dirname(projMcp), { recursive: true });
+    fs.writeFileSync(
+      projMcp,
+      JSON.stringify({ mcpServers: { "user-db": { command: "npx", args: ["db"] } } }, null, 2),
+      "utf8"
+    );
+
+    const projCtx = {
+      repoRoot: REPO_ROOT,
+      manifest,
+      scope: "project" as const,
+      mode: "copy" as const,
+      profile: "core" as const,
+      destBase: projDest,
+      dryRun: false,
+      withMcp: true,
+    };
+    expect(agy.install(projCtx).ok).toBe(true);
+    expect(agy.doctor(projCtx).ok).toBe(true);
+    const parsedProj = JSON.parse(fs.readFileSync(projMcp, "utf8")) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(parsedProj.mcpServers["user-db"]).toBeDefined();
+    expect(parsedProj.mcpServers["butterfly-stack"]).toBeDefined();
+
+    expect(agy.uninstall(projCtx).ok).toBe(true);
+    const afterProj = JSON.parse(fs.readFileSync(projMcp, "utf8")) as {
+      mcpServers: Record<string, unknown>;
+    };
+    expect(afterProj.mcpServers["user-db"]).toBeDefined();
+    expect(afterProj.mcpServers["butterfly-stack"]).toBeUndefined();
+
+    const globalDest = makeTempDest("agy-mcp-global");
+    const globalCtx = {
+      repoRoot: REPO_ROOT,
+      manifest,
+      scope: "global" as const,
+      mode: "copy" as const,
+      profile: "core" as const,
+      destBase: globalDest,
+      dryRun: false,
+      withMcp: true,
+    };
+    expect(agy.install(globalCtx).ok).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(globalDest, ".gemini", "config", "plugins", "butterfly-stack", "mcp_config.json")
+      )
+    ).toBe(true);
+    expect(agy.doctor(globalCtx).ok).toBe(true);
+    expect(agy.uninstall(globalCtx).ok).toBe(true);
+  });
+
+  test("claude, cursor, and gemini merge MCP configs while preserving user servers", () => {
+    const cases = [
+      {
+        id: "claude",
+        scope: "project" as const,
+        relMcp: ".mcp.json",
+      },
+      {
+        id: "claude",
+        scope: "global" as const,
+        relMcp: path.join(".claude", "mcp.json"),
+      },
+      {
+        id: "cursor",
+        scope: "project" as const,
+        relMcp: path.join(".cursor", "mcp.json"),
+      },
+      {
+        id: "gemini",
+        scope: "project" as const,
+        relMcp: path.join(".gemini", "settings.json"),
+      },
+    ];
+
+    for (const c of cases) {
+      const adapter = ALL_ADAPTERS.find((a) => a.id === c.id);
+      expect(adapter).toBeDefined();
+      if (!adapter) continue;
+
+      const destBase = makeTempDest(`mcp-${c.id}-${c.scope}`);
+      const mcpPath = path.join(destBase, c.relMcp);
+      fs.mkdirSync(path.dirname(mcpPath), { recursive: true });
+      fs.writeFileSync(
+        mcpPath,
+        JSON.stringify(
+          {
+            theme: "dark",
+            mcpServers: { other: { command: "echo", args: ["ok"] } },
+          },
+          null,
+          2
+        ),
+        "utf8"
+      );
+
+      const ctx = {
+        repoRoot: REPO_ROOT,
+        manifest,
+        scope: c.scope,
+        mode: "copy" as const,
+        profile: "core" as const,
+        destBase,
+        dryRun: false,
+        withMcp: true,
+      };
+      expect(adapter.install(ctx).ok).toBe(true);
+      expect(adapter.doctor(ctx).ok).toBe(true);
+
+      const installed = JSON.parse(fs.readFileSync(mcpPath, "utf8")) as {
+        theme: string;
+        mcpServers: Record<string, unknown>;
+      };
+      expect(installed.theme).toBe("dark");
+      expect(installed.mcpServers["other"]).toBeDefined();
+      expect(installed.mcpServers["butterfly-stack"]).toBeDefined();
+
+      expect(adapter.uninstall(ctx).ok).toBe(true);
+      const after = JSON.parse(fs.readFileSync(mcpPath, "utf8")) as {
+        theme: string;
+        mcpServers: Record<string, unknown>;
+      };
+      expect(after.theme).toBe("dark");
+      expect(after.mcpServers["other"]).toBeDefined();
+      expect(after.mcpServers["butterfly-stack"]).toBeUndefined();
+    }
   });
 });

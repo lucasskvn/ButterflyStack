@@ -16,6 +16,9 @@ export type CliCommand =
   | "hook"
   | "git-why"
   | "worktree"
+  | "impact"
+  | "scope"
+  | "eval-triggers"
   | "help";
 
 export interface ParsedCliArgs {
@@ -40,6 +43,7 @@ export interface ParsedCliArgs {
   input?: string;
   stateFile?: string;
   withHooks: boolean;
+  withMcp: boolean;
   dryRun: boolean;
   json: boolean;
   help: boolean;
@@ -62,6 +66,9 @@ const VALID_COMMANDS = new Set<CliCommand>([
   "hook",
   "git-why",
   "worktree",
+  "impact",
+  "scope",
+  "eval-triggers",
   "help",
 ]);
 
@@ -96,6 +103,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     staged: false,
     strict: false,
     withHooks: false,
+    withMcp: false,
     dryRun: false,
     json: false,
     help: false,
@@ -138,6 +146,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     }
     if (token === "--with-hooks") {
       result.withHooks = true;
+      continue;
+    }
+    if (token === "--with-mcp") {
+      result.withMcp = true;
       continue;
     }
 
@@ -274,7 +286,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     if (!commandSet) {
       if (!VALID_COMMANDS.has(token as CliCommand)) {
         throw new Error(
-          `Unknown command '${token}'. Available commands: validate, list, install, uninstall, doctor, repo-map, diff-brief, slop-scan, trace-fail, verify, stats, new, hook, git-why, worktree, help.`
+          `Unknown command '${token}'. Available commands: validate, list, install, uninstall, doctor, repo-map, diff-brief, slop-scan, trace-fail, verify, stats, new, hook, git-why, worktree, impact, scope, eval-triggers, help.`
         );
       }
       result.command = token as CliCommand;

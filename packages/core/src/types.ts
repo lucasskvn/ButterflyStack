@@ -105,7 +105,7 @@ export type InstallActionStatus =
   | "planned";
 
 export interface InstallAction {
-  kind: "skill" | "agent" | "rules" | "manifest" | "asset" | "doc" | "dir" | "hooks";
+  kind: "skill" | "agent" | "rules" | "manifest" | "asset" | "doc" | "dir" | "hooks" | "mcp";
   target: string;
   status: InstallActionStatus;
   detail: string;

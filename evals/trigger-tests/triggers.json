@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "route-butterfly",
+      "prompt": "Route this non-trivial engineering request through the execution loop and playbooks before editing files.",
+      "expectedSkill": "butterfly"
+    },
+    {
+      "id": "align-grill-me",
+      "prompt": "Interview me branch-by-branch on these vague high-stakes requirements until a Design Contract is approved.",
+      "expectedSkill": "grill-me"
+    },
+    {
+      "id": "debug-investigate",
+      "prompt": "Reproduce this failing regression test first, isolate the root cause, and attack the shared premise before patching.",
+      "expectedSkill": "investigate"
+    },
+    {
+      "id": "scope-plan-change",
+      "prompt": "Map impacted modules, surface hidden assumptions, and lock acceptance criteria and verification commands before coding.",
+      "expectedSkill": "plan-change"
+    },
+    {
+      "id": "build-implement",
+      "prompt": "Execute the locked engineering plan in small verifiable checkpoints with minimal diffs and alongside tests.",
+      "expectedSkill": "implement"
+    },
+    {
+      "id": "review-interrogate",
+      "prompt": "Perform an adversarial read-only code and security review of this git diff and triage BLOCKER findings.",
+      "expectedSkill": "interrogate"
+    },
+    {
+      "id": "verify-prove-it",
+      "prompt": "Prove this fix works end-to-end after the final edit using real runtime checks instead of static assumptions.",
+      "expectedSkill": "prove-it"
+    },
+    {
+      "id": "cleanup-deslop",
+      "prompt": "Strip leftover debug logs, inline comments, and unnecessary structural abstractions before opening a pull request.",
+      "expectedSkill": "deslop"
+    },
+    {
+      "id": "session-handoff",
+      "prompt": "Serialize verified session state and update PROGRESS.md so I can switch agents cleanly.",
+      "expectedSkill": "handoff"
+    },
+    {
+      "id": "maintain-prune-rules",
+      "prompt": "Audit and prune duplicate rules and bloat from AGENTS.md and principles.",
+      "expectedSkill": "prune-rules"
+    },
+    {
+      "id": "explain-comprehend",
+      "prompt": "Explain how this subsystem executes and why these invariants exist via git history, strictly read-only.",
+      "expectedSkill": "comprehend"
+    },
+    {
+      "id": "design-architect",
+      "prompt": "Compare three module interface shapes, tradeoffs, failure modes, and migration cost from first principles before coding.",
+      "expectedSkill": "architect"
+    },
+    {
+      "id": "model-statechart",
+      "prompt": "Model this retry and auth job lifecycle as a state transition table and Mermaid stateDiagram-v2 to catch impossible states.",
+      "expectedSkill": "statechart"
+    },
+    {
+      "id": "compete-arena",
+      "prompt": "Run competing subagent implementations on the same design brief in isolated git worktrees and score them against a rubric.",
+      "expectedSkill": "arena"
+    },
+    {
+      "id": "parallel-swarm-slice",
+      "prompt": "Split this multi-module task into disjoint non-overlapping file scopes executed concurrently in parallel git worktrees.",
+      "expectedSkill": "swarm-slice"
+    },
+    {
+      "id": "negative-trivia-1",
+      "prompt": "What is the capital of France?",
+      "expectedSkill": null
+    },
+    {
+      "id": "negative-trivia-2",
+      "prompt": "Convert 42 kilometers into miles.",
+      "expectedSkill": null
+    }
+  ]
+}

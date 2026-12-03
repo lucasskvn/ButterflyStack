@@ -18,6 +18,7 @@ export interface AdapterContext {
   destBase: string;
   dryRun: boolean;
   withHooks?: boolean;
+  withMcp?: boolean;
 }
 
 export interface AgentAdapter {

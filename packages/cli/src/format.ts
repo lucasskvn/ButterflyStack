@@ -5,13 +5,16 @@ import type {
   DoctorCheckStatus,
   DoctorReport,
   GitWhyResult,
+  ImpactResult,
   InstallActionStatus,
   InstallResult,
   RepoMapResult,
   RepoStatsResult,
   ScaffoldResult,
+  ScopeResult,
   SlopScanResult,
   TraceFailResult,
+  TriggerEvalResult,
   UninstallResult,
   ValidationResult,
   VerifyResult,
@@ -33,6 +36,7 @@ export function formatUsage(): string {
     "  uninstall             Remove ButterflyStack-managed assets from target agents",
     "  doctor                Inspect installed target health",
     "  stats                 Show token & byte budget breakdown across skills and adapters",
+    "  eval-triggers         Verify skill trigger accuracy and description overlap",
     "  new <skill|agent> <name> [--category <cat>] [--dry-run]",
     "                        Scaffold a spec-compliant skill or agent and register it",
     "",
@@ -40,12 +44,16 @@ export function formatUsage(): string {
     "  repo-map [--cwd <dir>]                 Compact repo stack, git state, scripts, and gates",
     "  diff-brief [--cwd <dir>] [--base <ref> | --staged]",
     "                                         Summarize diff churn, buckets, and risk signals",
+    "  impact [--cwd <dir>] [--base <ref> | --staged]",
+    "                                         Analyze reverse imports to list impacted modules/tests",
     "  slop-scan [--cwd <dir>] [--base <ref> | --staged] [--strict]",
     "                                         Scan diff for secrets, inline comments, debug logs, TODOs",
     "  git-why <file> [--line <start:end>] [--limit <n>] [--cwd <dir>]",
     "                                         Show commit rationale & history for a file or lines",
     "  worktree <list|create|clean> [name] [--base <ref>] [--dest <dir>] [--cwd <dir>]",
     "                                         Manage isolated git worktrees for arena / swarm-slice",
+    "  scope <get|set|clear> [paths...] [--cwd <dir>] [--state-file <path>]",
+    "                                         Manage freeze-scope edit path allowlist",
     "  trace-fail [--max-lines <n>] -- <cmd>  Run command and compress passing noise / frames",
     "  verify [--cwd <dir>] [--only <gates>]  Auto-detect and run validate/typecheck/lint/test/build",
     "  hook <name> [--adapter <id>] [--input <json>] [--state-file <path>]",
@@ -59,6 +67,7 @@ export function formatUsage(): string {
     "  --profile <profile>   Content profile: core (default) or full",
     "  --dest <path>         Override install destination base directory",
     "  --with-hooks          Wire guardrail hook configs on antigravity, claude, and cursor",
+    "  --with-mcp            Wire bstack-mcp server config on antigravity, claude, cursor, gemini",
     "  --dry-run             Preview changes without writing to disk",
     "  --json                Emit machine-readable JSON output",
     "  -v, --version         Print version",
@@ -379,4 +388,47 @@ export function formatWorktreeAction(res: WorktreeActionResult): string {
     return `[FAIL] worktree ${res.action} '${res.name}': ${res.error ?? res.detail}`;
   }
   return `[OK] worktree ${res.action} '${res.name}': ${res.detail}`;
+}
+
+export function formatImpact(res: ImpactResult): string {
+  if (res.error) {
+    return `[FAIL] impact: ${res.error}`;
+  }
+  const lines: string[] = [
+    `[OK] impact (${res.cwd}): ${res.changedFiles.length} changed, ${res.impactedModules.length} impacted module(s), ${res.impactedTests.length} impacted test(s)`,
+  ];
+  if (res.impactedModules.length > 0) {
+    lines.push("  impacted modules:");
+    for (const m of res.impactedModules) lines.push(`    - ${m}`);
+  }
+  if (res.impactedTests.length > 0) {
+    lines.push("  impacted tests:");
+    for (const t of res.impactedTests) lines.push(`    - ${t}`);
+  }
+  if (res.untestedChangedSources.length > 0) {
+    lines.push("  untested changed sources:");
+    for (const u of res.untestedChangedSources) lines.push(`    - [WARN] ${u}`);
+  }
+  return lines.join("\n");
+}
+
+export function formatScope(res: ScopeResult): string {
+  const tag = res.ok ? "[OK]" : "[FAIL]";
+  return `${tag} scope ${res.action}: ${res.error ?? res.detail}`;
+}
+
+export function formatTriggerEval(res: TriggerEvalResult): string {
+  const tag = res.ok ? "[OK]" : "[FAIL]";
+  const lines: string[] = [
+    `${tag} eval-triggers: ${res.passedCases}/${res.totalCases} passed, ${res.overlapWarnings.length} overlap warning(s)`,
+  ];
+  for (const w of res.overlapWarnings) {
+    lines.push(`  [WARN] overlap ${w.skillA} <-> ${w.skillB}: jaccard=${w.jaccard}`);
+  }
+  for (const c of res.cases) {
+    if (!c.ok) {
+      lines.push(`  [FAIL] ${c.id}: ${c.reason}`);
+    }
+  }
+  return lines.join("\n");
 }

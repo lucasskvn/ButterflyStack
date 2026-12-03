@@ -10,9 +10,18 @@ import {
   uninstallManagedRulesBlock,
   uninstallSkillsFromDir,
 } from "./helpers.ts";
+import {
+  inspectMcpServerConfig,
+  installMcpServerConfig,
+  uninstallMcpServerConfig,
+} from "./mcp-config.ts";
 import type { AdapterContext, AgentAdapter } from "./types.ts";
 
-function getGeminiPaths(ctx: AdapterContext): { skillsDir: string; rulesFile: string } {
+function getGeminiPaths(ctx: AdapterContext): {
+  skillsDir: string;
+  rulesFile: string;
+  settingsFile: string;
+} {
   const geminiDir = path.join(ctx.destBase, ".gemini");
   return {
     skillsDir: path.join(geminiDir, "skills"),
@@ -20,6 +29,7 @@ function getGeminiPaths(ctx: AdapterContext): { skillsDir: string; rulesFile: st
       ctx.scope === "project"
         ? path.join(ctx.destBase, "GEMINI.md")
         : path.join(geminiDir, "GEMINI.md"),
+    settingsFile: path.join(geminiDir, "settings.json"),
   };
 }
 
@@ -43,6 +53,16 @@ export const geminiAdapter: AgentAdapter = {
         ctx.dryRun
       ),
       installManagedRulesBlock(paths.rulesFile, rulesBody, ctx.dryRun),
+      ...(ctx.withMcp
+        ? [
+            installMcpServerConfig(
+              paths.settingsFile,
+              ctx.repoRoot,
+              ctx.dryRun,
+              "Gemini settings.json MCP"
+            ),
+          ]
+        : []),
     ];
 
     return {
@@ -64,6 +84,7 @@ export const geminiAdapter: AgentAdapter = {
     const actions: InstallAction[] = [
       ...uninstallSkillsFromDir(ctx.repoRoot, skills, paths.skillsDir, ctx.dryRun),
       uninstallManagedRulesBlock(paths.rulesFile, ctx.dryRun),
+      uninstallMcpServerConfig(paths.settingsFile, ctx.dryRun, "Gemini settings.json MCP"),
     ];
 
     return {
@@ -83,6 +104,15 @@ export const geminiAdapter: AgentAdapter = {
     const checks: DoctorCheck[] = [
       ...inspectSkillsInDir(ctx.repoRoot, skills, paths.skillsDir),
       inspectManagedRulesBlock("rules:GEMINI.md", paths.rulesFile),
+      ...(ctx.withMcp
+        ? [
+            inspectMcpServerConfig(
+              paths.settingsFile,
+              ctx.repoRoot,
+              "Gemini settings.json MCP"
+            ),
+          ]
+        : []),
     ];
 
     return {

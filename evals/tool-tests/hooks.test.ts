@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { evaluateHook } from "../../packages/core/src/index.ts";
+import { evaluateHook, setScope } from "../../packages/core/src/index.ts";
 
 const tempFiles: string[] = [];
 
@@ -164,5 +164,61 @@ describe("guardrail hook engine", () => {
       stateFile,
     });
     expect(afterReset.decision.decision).toBe("allow");
+  });
+
+  test("freeze-scope allows writes when inactive or inside allowlist and blocks outside writes", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bstack-freeze-"));
+    tempFiles.push(dir);
+    const scopeFile = path.join(dir, "scope.json");
+
+    const noScope = evaluateHook({
+      hookName: "freeze-scope",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "edit_file", args: { TargetFile: "README.md" } },
+      },
+      scopeStateFile: scopeFile,
+    });
+    expect(noScope.decision.decision).toBe("allow");
+    expect(noScope.decision.rule).toBe("NO_ACTIVE_SCOPE");
+
+    setScope({ cwd: dir, paths: ["packages/core"], stateFile: scopeFile });
+
+    const insideEdit = evaluateHook({
+      hookName: "freeze-scope",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "edit_file", args: { TargetFile: "packages/core/src/a.ts" } },
+      },
+      scopeStateFile: scopeFile,
+    });
+    expect(insideEdit.decision.decision).toBe("allow");
+    expect(insideEdit.decision.rule).toBe("WITHIN_FROZEN_SCOPE");
+
+    const outsideEdit = evaluateHook({
+      hookName: "freeze-scope",
+      adapter: "claude",
+      rawPayload: {
+        cwd: dir,
+        tool_name: "Edit",
+        tool_input: { file_path: "README.md" },
+      },
+      scopeStateFile: scopeFile,
+    });
+    expect(outsideEdit.decision.decision).toBe("deny");
+    expect(outsideEdit.decision.rule).toBe("OUT_OF_FROZEN_SCOPE");
+
+    const outsideRead = evaluateHook({
+      hookName: "freeze-scope",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "read_file", args: { Path: "README.md" } },
+      },
+      scopeStateFile: scopeFile,
+    });
+    expect(outsideRead.decision.decision).toBe("allow");
   });
 });

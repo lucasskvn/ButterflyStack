@@ -200,6 +200,32 @@ for (const runtime of ["bun", "node"] as const) {
       };
       expect(wtListParsed.ok).toBe(true);
       expect(wtListParsed.worktrees.length).toBe(1);
+
+      const evalTrig = runCli(runtime, ["eval-triggers", "--json"]);
+      expect(evalTrig.status).toBe(0);
+      const evalTrigParsed = JSON.parse(evalTrig.stdout) as { ok: boolean; failedCases: number };
+      expect(evalTrigParsed.ok).toBe(true);
+      expect(evalTrigParsed.failedCases).toBe(0);
+
+      const scopeState = path.join(tmpRepo, "custom-scope.json");
+      const scopeSet = runCli(runtime, [
+        "scope",
+        "set",
+        "index.ts",
+        "--cwd",
+        tmpRepo,
+        "--state-file",
+        scopeState,
+        "--json",
+      ]);
+      expect(scopeSet.status).toBe(0);
+      expect((JSON.parse(scopeSet.stdout) as { active: boolean }).active).toBe(true);
+
+      fs.writeFileSync(path.join(tmpRepo, "index.ts"), "export const v = 2;\n", "utf8");
+      const impactRes = runCli(runtime, ["impact", "--cwd", tmpRepo, "--json"]);
+      expect(impactRes.status).toBe(0);
+      const impactParsed = JSON.parse(impactRes.stdout) as { changedFiles: string[] };
+      expect(impactParsed.changedFiles).toContain("index.ts");
     });
   });
 }

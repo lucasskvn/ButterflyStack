@@ -5,11 +5,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  analyzeImpact,
   buildDiffBrief,
   buildRepoMap,
   cleanWorktree,
+  clearScope,
   computeRepoStats,
   createWorktree,
+  evaluateSkillTriggers,
+  getScope,
   listWorktrees,
   runGitWhy,
   runSlopScan,
@@ -17,6 +21,7 @@ import {
   runVerify,
   scaffoldAgent,
   scaffoldSkill,
+  setScope,
   validateRepository,
 } from "../../packages/core/src/index.ts";
 
@@ -321,5 +326,63 @@ describe("deterministic tools", () => {
 
     const afterClean = listWorktrees(repo);
     expect(afterClean.worktrees.length).toBe(1);
+  });
+
+  test("impact traces reverse imports to downstream modules and tests", () => {
+    const repo = initTempGitRepo("bstack-impact-");
+    fs.mkdirSync(path.join(repo, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "src", "base.ts"), "export const x = 1;\n", "utf8");
+    fs.writeFileSync(
+      path.join(repo, "src", "service.ts"),
+      "import { x } from './base.ts';\nexport const y = x + 1;\n",
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(repo, "tests", "service.test.ts"),
+      "import { y } from '../src/service.ts';\nconsole.log(y);\n",
+      "utf8"
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "add graph"]);
+
+    fs.writeFileSync(path.join(repo, "src", "base.ts"), "export const x = 2;\n", "utf8");
+
+    const impact = analyzeImpact({ cwd: repo });
+    expect(impact.isGitRepo).toBe(true);
+    expect(impact.changedFiles).toEqual(["src/base.ts"]);
+    expect(impact.impactedModules).toContain("src/service.ts");
+    expect(impact.impactedTests).toContain("tests/service.test.ts");
+    expect(impact.untestedChangedSources).toEqual([]);
+  });
+
+  test("scope sets, reads, and clears active path allowlist", () => {
+    const tmp = makeTempDir("bstack-scope-");
+    const stateFile = path.join(tmp, "scope.json");
+
+    expect(getScope({ cwd: tmp, stateFile }).active).toBe(false);
+
+    const setRes = setScope({ cwd: tmp, paths: ["src", "tests"], stateFile });
+    expect(setRes.ok).toBe(true);
+    expect(setRes.active).toBe(true);
+    expect(setRes.state?.paths).toEqual(["src", "tests"]);
+
+    const getRes = getScope({ cwd: tmp, stateFile });
+    expect(getRes.active).toBe(true);
+
+    const badRes = setScope({ cwd: tmp, paths: ["../outside"], stateFile });
+    expect(badRes.ok).toBe(false);
+
+    const clearRes = clearScope({ cwd: tmp, stateFile });
+    expect(clearRes.ok).toBe(true);
+    expect(clearRes.active).toBe(false);
+    expect(fs.existsSync(stateFile)).toBe(false);
+  });
+
+  test("eval-triggers passes all skill trigger cases with clean overlap", () => {
+    const evalRes = evaluateSkillTriggers(REPO_ROOT);
+    expect(evalRes.ok).toBe(true);
+    expect(evalRes.failedCases).toBe(0);
+    expect(evalRes.totalCases).toBeGreaterThanOrEqual(17);
+    expect(evalRes.overlapWarnings).toEqual([]);
   });
 });

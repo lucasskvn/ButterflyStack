@@ -2,8 +2,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { findSecretRuleMatch } from "../tools/secrets.ts";
+import { getScope, isPathAllowedByScope } from "../tools/scope.ts";
 
-export type HookName = "careful-shell" | "secret-shield" | "loop-breaker";
+export type HookName = "careful-shell" | "secret-shield" | "loop-breaker" | "freeze-scope";
 
 export type HookAdapterId = "antigravity" | "claude" | "cursor" | "gemini" | "generic";
 
@@ -12,6 +13,7 @@ export type HookDecision = "allow" | "ask" | "deny" | "warn";
 export interface CanonicalHookInput {
   adapter: HookAdapterId;
   sessionId: string;
+  cwd: string;
   eventName: string;
   toolName: string;
   commandLine: string;
@@ -73,6 +75,8 @@ export function normalizeHookInput(
   const sessionId =
     firstNonEmptyString(root, ["conversationId", "session_id", "conversation_id"]) || "default";
 
+  const cwd = firstNonEmptyString(root, ["cwd"]) || process.cwd();
+
   const toolName =
     firstNonEmptyString(toolCall, ["name"]) ||
     firstNonEmptyString(root, ["tool_name", "toolName"]) ||
@@ -106,6 +110,7 @@ export function normalizeHookInput(
   return {
     adapter,
     sessionId,
+    cwd,
     eventName,
     toolName,
     commandLine,
@@ -379,11 +384,56 @@ export function formatHookOutput(
   };
 }
 
+function evaluateFreezeScope(
+  input: CanonicalHookInput,
+  scopeStateFile?: string
+): CanonicalHookDecision {
+  if (!isWriteOrEditTool(input.toolName) || !input.targetPath) {
+    return {
+      hook: "freeze-scope",
+      decision: "allow",
+      rule: "READ_OR_NON_FILE_TOOL",
+      reason: "Tool is not a file write/edit operation.",
+      eventName: input.eventName,
+    };
+  }
+
+  const scope = getScope({ cwd: input.cwd, stateFile: scopeStateFile });
+  if (!scope.active || !scope.state) {
+    return {
+      hook: "freeze-scope",
+      decision: "allow",
+      rule: "NO_ACTIVE_SCOPE",
+      reason: "No active scope freeze configured.",
+      eventName: input.eventName,
+    };
+  }
+
+  if (!isPathAllowedByScope(input.targetPath, scope.state)) {
+    return {
+      hook: "freeze-scope",
+      decision: "deny",
+      rule: "OUT_OF_FROZEN_SCOPE",
+      reason: `Blocked edit to '${input.targetPath}' outside frozen scope [${scope.state.paths.join(", ")}] ([strict-scope]).`,
+      eventName: input.eventName,
+    };
+  }
+
+  return {
+    hook: "freeze-scope",
+    decision: "allow",
+    rule: "WITHIN_FROZEN_SCOPE",
+    reason: "Target file is inside frozen scope.",
+    eventName: input.eventName,
+  };
+}
+
 export function evaluateHook(options: {
   hookName: HookName;
   adapter: HookAdapterId;
   rawPayload: unknown;
   stateFile?: string;
+  scopeStateFile?: string;
 }): { decision: CanonicalHookDecision; output: Record<string, unknown> } {
   const input = normalizeHookInput(options.rawPayload, options.adapter);
   const stateFile =
@@ -399,6 +449,9 @@ export function evaluateHook(options: {
       break;
     case "loop-breaker":
       decision = evaluateLoopBreaker(input, stateFile);
+      break;
+    case "freeze-scope":
+      decision = evaluateFreezeScope(input, options.scopeStateFile);
       break;
   }
 

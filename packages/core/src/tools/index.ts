@@ -37,5 +37,27 @@ export type {
   WorktreeListResult,
 } from "./worktree.ts";
 
+export { analyzeImpact } from "./impact.ts";
+export type { ImpactResult } from "./impact.ts";
+
+export { clearScope, getScope, isPathAllowedByScope, setScope } from "./scope.ts";
+export type { ScopeResult, ScopeState } from "./scope.ts";
+
+export { manageHypothesisLog } from "./hypothesis-log.ts";
+export type {
+  HypothesisEntry,
+  HypothesisLogResult,
+  HypothesisStatus,
+} from "./hypothesis-log.ts";
+
+export { evaluateSkillTriggers } from "./eval-triggers.ts";
+export type {
+  SkillOverlapWarning,
+  TriggerCase,
+  TriggerCaseResult,
+  TriggerEvalResult,
+  TriggerScoreEntry,
+} from "./eval-triggers.ts";
+
 export { SECRET_RULES, findSecretRuleMatch } from "./secrets.ts";
 export type { SecretPatternRule } from "./secrets.ts";

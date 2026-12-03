@@ -19,6 +19,11 @@ import {
   installClaudeHooks,
   uninstallClaudeHooks,
 } from "./hooks-config.ts";
+import {
+  inspectMcpServerConfig,
+  installMcpServerConfig,
+  uninstallMcpServerConfig,
+} from "./mcp-config.ts";
 import type { AdapterContext, AgentAdapter } from "./types.ts";
 
 function getClaudePaths(ctx: AdapterContext): {
@@ -26,6 +31,7 @@ function getClaudePaths(ctx: AdapterContext): {
   agentsDir: string;
   rulesFile: string;
   settingsFile: string;
+  mcpFile: string;
 } {
   const claudeDir = path.join(ctx.destBase, ".claude");
   return {
@@ -36,6 +42,10 @@ function getClaudePaths(ctx: AdapterContext): {
         ? path.join(ctx.destBase, "CLAUDE.md")
         : path.join(claudeDir, "CLAUDE.md"),
     settingsFile: path.join(claudeDir, "settings.json"),
+    mcpFile:
+      ctx.scope === "project"
+        ? path.join(ctx.destBase, ".mcp.json")
+        : path.join(claudeDir, "mcp.json"),
   };
 }
 
@@ -70,6 +80,9 @@ export const claudeAdapter: AgentAdapter = {
       ...(ctx.withHooks
         ? [installClaudeHooks(paths.settingsFile, ctx.repoRoot, ctx.dryRun)]
         : []),
+      ...(ctx.withMcp
+        ? [installMcpServerConfig(paths.mcpFile, ctx.repoRoot, ctx.dryRun, "Claude MCP config")]
+        : []),
     ];
 
     return {
@@ -94,6 +107,7 @@ export const claudeAdapter: AgentAdapter = {
       ...uninstallAgentsFromDir(ctx.repoRoot, agents, paths.agentsDir, ctx.dryRun),
       uninstallManagedRulesBlock(paths.rulesFile, ctx.dryRun),
       uninstallClaudeHooks(paths.settingsFile, ctx.dryRun),
+      uninstallMcpServerConfig(paths.mcpFile, ctx.dryRun, "Claude MCP config"),
     ];
 
     return {
@@ -116,6 +130,9 @@ export const claudeAdapter: AgentAdapter = {
       ...inspectAgentsInDir(ctx.repoRoot, agents, paths.agentsDir),
       inspectManagedRulesBlock("rules:CLAUDE.md", paths.rulesFile),
       ...(ctx.withHooks ? [inspectClaudeHooks(paths.settingsFile, ctx.repoRoot)] : []),
+      ...(ctx.withMcp
+        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Claude MCP config")]
+        : []),
     ];
 
     return {

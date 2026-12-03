@@ -264,6 +264,7 @@ export function inspectAntigravityHooks(destFile: string, repoRoot: string): Doc
 
 function claudeMatcherForHook(def: HookDefinition): string {
   if (def.name === "careful-shell") return "Bash";
+  if (def.name === "freeze-scope") return "Write|Edit|MultiEdit";
   return "*";
 }
 

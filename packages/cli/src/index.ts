@@ -6,13 +6,17 @@ import { fileURLToPath } from "node:url";
 import { ALL_ADAPTERS, resolveAdapters } from "../../adapters/src/index.ts";
 import {
   MANIFEST_FILENAME,
+  analyzeImpact,
   buildDiffBrief,
   buildRepoMap,
   cleanWorktree,
+  clearScope,
   computeRepoStats,
   createWorktree,
   evaluateHook,
+  evaluateSkillTriggers,
   findRepoRoot,
+  getScope,
   listWorktrees,
   loadManifest,
   runGitWhy,
@@ -21,6 +25,7 @@ import {
   runVerify,
   scaffoldAgent,
   scaffoldSkill,
+  setScope,
   validateRepository,
 } from "../../core/src/index.ts";
 import type { HookAdapterId, HookName, HooksRegistry } from "../../core/src/index.ts";
@@ -29,13 +34,16 @@ import {
   formatDiffBrief,
   formatDoctorReports,
   formatGitWhy,
+  formatImpact,
   formatInstallResults,
   formatListReport,
   formatRepoMap,
   formatScaffoldResult,
+  formatScope,
   formatSlopScan,
   formatStats,
   formatTraceFail,
+  formatTriggerEval,
   formatUninstallResults,
   formatUsage,
   formatValidationReport,
@@ -79,11 +87,16 @@ function resolveHookAdapter(raw?: string): HookAdapterId {
 }
 
 function resolveHookName(raw?: string): HookName {
-  if (raw === "careful-shell" || raw === "secret-shield" || raw === "loop-breaker") {
+  if (
+    raw === "careful-shell" ||
+    raw === "secret-shield" ||
+    raw === "loop-breaker" ||
+    raw === "freeze-scope"
+  ) {
     return raw;
   }
   throw new Error(
-    `Unknown or missing hook '${String(raw ?? "")}'. Expected: careful-shell, secret-shield, or loop-breaker.`
+    `Unknown or missing hook '${String(raw ?? "")}'. Expected: careful-shell, secret-shield, loop-breaker, or freeze-scope.`
   );
 }
 
@@ -214,9 +227,49 @@ function main(argv: readonly string[]): number {
       adapter: adapterId,
       rawPayload: payload,
       stateFile: parsed.stateFile,
+      scopeStateFile: parsed.stateFile,
     });
     console.log(JSON.stringify(res.output));
     return 0;
+  }
+
+  if (parsed.command === "impact") {
+    const res = analyzeImpact({
+      cwd: targetCwd,
+      base: parsed.base,
+      staged: parsed.staged,
+    });
+    if (parsed.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(formatImpact(res));
+    }
+    return res.error ? 1 : 0;
+  }
+
+  if (parsed.command === "scope") {
+    const sub = parsed.positionals[0] ?? "get";
+    let res;
+    if (sub === "get") {
+      res = getScope({ cwd: targetCwd, stateFile: parsed.stateFile });
+    } else if (sub === "set") {
+      res = setScope({
+        cwd: targetCwd,
+        paths: parsed.positionals.slice(1),
+        stateFile: parsed.stateFile,
+      });
+    } else if (sub === "clear") {
+      res = clearScope({ cwd: targetCwd, stateFile: parsed.stateFile });
+    } else {
+      console.error("[FAIL] Usage: bstack scope <get|set|clear> [paths...] [--cwd <dir>] [--state-file <path>]");
+      return 1;
+    }
+    if (parsed.json) {
+      console.log(JSON.stringify(res, null, 2));
+    } else {
+      console.log(formatScope(res));
+    }
+    return res.ok ? 0 : 1;
   }
 
   if (parsed.command === "git-why") {
@@ -331,6 +384,16 @@ function main(argv: readonly string[]): number {
     return 0;
   }
 
+  if (parsed.command === "eval-triggers") {
+    const evalRes = evaluateSkillTriggers(repoRoot);
+    if (parsed.json) {
+      console.log(JSON.stringify(evalRes, null, 2));
+    } else {
+      console.log(formatTriggerEval(evalRes));
+    }
+    return evalRes.ok ? 0 : 1;
+  }
+
   if (parsed.command === "new") {
     const kind = parsed.positionals[0];
     const name = parsed.positionals[1];
@@ -423,6 +486,7 @@ function main(argv: readonly string[]): number {
     destBase,
     dryRun: parsed.dryRun,
     withHooks: parsed.withHooks,
+    withMcp: parsed.withMcp,
   };
 
   if (parsed.command === "install") {

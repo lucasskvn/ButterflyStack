@@ -14,18 +14,25 @@ import {
   installCursorHooks,
   uninstallCursorHooks,
 } from "./hooks-config.ts";
+import {
+  inspectMcpServerConfig,
+  installMcpServerConfig,
+  uninstallMcpServerConfig,
+} from "./mcp-config.ts";
 import type { AdapterContext, AgentAdapter } from "./types.ts";
 
 function getCursorPaths(destBase: string): {
   skillsDir: string;
   ruleFile: string;
   hooksFile: string;
+  mcpFile: string;
 } {
   const cursorDir = path.join(destBase, ".cursor");
   return {
     skillsDir: path.join(cursorDir, "skills"),
     ruleFile: path.join(cursorDir, "rules", "butterfly-core.mdc"),
     hooksFile: path.join(cursorDir, "hooks.json"),
+    mcpFile: path.join(cursorDir, "mcp.json"),
   };
 }
 
@@ -201,6 +208,9 @@ export const cursorAdapter: AgentAdapter = {
       ...(ctx.withHooks
         ? [installCursorHooks(paths.hooksFile, ctx.repoRoot, ctx.dryRun)]
         : []),
+      ...(ctx.withMcp
+        ? [installMcpServerConfig(paths.mcpFile, ctx.repoRoot, ctx.dryRun, "Cursor mcp.json")]
+        : []),
     ];
 
     return {
@@ -223,6 +233,7 @@ export const cursorAdapter: AgentAdapter = {
       ...uninstallSkillsFromDir(ctx.repoRoot, skills, paths.skillsDir, ctx.dryRun),
       uninstallCursorMdc(paths.ruleFile, ctx.dryRun),
       uninstallCursorHooks(paths.hooksFile, ctx.dryRun),
+      uninstallMcpServerConfig(paths.mcpFile, ctx.dryRun, "Cursor mcp.json"),
     ];
 
     return {
@@ -243,6 +254,9 @@ export const cursorAdapter: AgentAdapter = {
       ...inspectSkillsInDir(ctx.repoRoot, skills, paths.skillsDir),
       inspectCursorMdc(paths.ruleFile),
       ...(ctx.withHooks ? [inspectCursorHooks(paths.hooksFile, ctx.repoRoot)] : []),
+      ...(ctx.withMcp
+        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Cursor mcp.json")]
+        : []),
     ];
 
     return {
