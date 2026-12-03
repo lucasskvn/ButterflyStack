@@ -1,0 +1,41 @@
+name: Feature Request
+description: Propose a new skill, agent persona, CLI/MCP tool, hook, or adapter improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Skill
+        - Agent
+        - CLI Tool
+        - Guardrail Hook
+        - MCP Server
+        - Adapter
+        - Docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What recurring failure mode or workflow friction does this solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the expected CLI interface, hook contract, skill behavior, or schema change.
+    validations:
+      required: true
+
+  - type: textarea
+    id: non_goals
+    attributes:
+      label: Non-Goals & Tradeoffs
+      description: What should stay out of scope? Does it require any external dependencies or extra always-on tokens?

@@ -85,3 +85,13 @@ Every non-trivial change follows a 5-stage orchestration loop:
 | **[Agent Compatibility](./docs/agent-compatibility.md)** | Exact target paths and platform notes across Antigravity, Claude Code, Cursor, Codex, and Gemini CLI |
 | **[Architecture](./docs/architecture.md)** | Repository layout, managed-block compiler model, and Windows junction/uninstall safety guarantees |
 | **[Authoring Skills](./docs/authoring-skills.md)** | Creating portable `SKILL.md` bundles, frontmatter budgets, and registering new skills or agents |
+
+---
+
+## Community & License
+
+- **[Changelog](./CHANGELOG.md)** — Release history and upgrade highlights (`v0.1.0` → `v0.6.0`).
+- **[Contributing Guide](./CONTRIBUTING.md)** — Development setup, erasable TypeScript rules, skill/trigger authoring, and PR checklist.
+- **[Security Policy](./SECURITY.md)** — Supported versions and private vulnerability reporting via GitHub Security Advisories.
+- **[Code of Conduct](./CODE_OF_CONDUCT.md)** — Contributor Covenant v2.1 community standards.
+- **[MIT License](./LICENSE)** — Permissive open-source license.

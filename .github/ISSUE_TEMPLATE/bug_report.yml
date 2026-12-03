@@ -1,0 +1,73 @@
+name: Bug Report
+description: Report a bug in bstack, bstack-mcp, skills, adapters, or guardrail hooks
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: Runtime
+      options:
+        - Bun 1.4+
+        - Node.js 24+
+        - Both
+    validations:
+      required: true
+
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Target AI Harness
+      options:
+        - Antigravity
+        - Claude Code
+        - Cursor
+        - Codex
+        - Gemini CLI
+        - CLI / MCP only
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Concise summary of the defect or unexpected behavior.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Exact commands, flags, or inputs needed to reproduce the issue.
+      placeholder: |
+        1. Run `bun packages/cli/src/index.ts ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: Command / `bstack doctor` Output
+      description: Paste relevant CLI or doctor output (redact any sensitive values).
+      render: shell

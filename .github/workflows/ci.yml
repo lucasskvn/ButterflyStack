@@ -36,4 +36,4 @@ jobs:
         run: node packages/cli/src/index.ts validate --json
 
       - name: Verify slop-scan
-        run: bun run slop-scan
+        run: bun run slop-scan -- --strict
