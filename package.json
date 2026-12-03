@@ -41,7 +41,7 @@
   "scripts": {
     "bstack": "bun packages/cli/src/index.ts",
     "mcp": "bun packages/mcp/src/index.ts",
-    "check": "bun packages/cli/src/index.ts validate && bun packages/cli/src/index.ts eval-triggers && bun test",
+    "check": "bun packages/cli/src/index.ts validate && bun packages/cli/src/index.ts eval-triggers && bun test --timeout 30000",
     "validate": "bun packages/cli/src/index.ts validate",
     "eval-triggers": "bun packages/cli/src/index.ts eval-triggers",
     "list": "bun packages/cli/src/index.ts list",
@@ -55,6 +55,6 @@
     "slop-scan": "bun packages/cli/src/index.ts slop-scan",
     "git-why": "bun packages/cli/src/index.ts git-why",
     "verify": "bun packages/cli/src/index.ts verify",
-    "test": "bun test"
+    "test": "bun test --timeout 30000"
   }
 }

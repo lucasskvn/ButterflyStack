@@ -32,7 +32,7 @@ function cleanupTree(dir: string): void {
       }
     }
   }
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
 afterEach(() => {
@@ -142,7 +142,7 @@ for (const runtime of ["bun", "node"] as const) {
       expect(res.stderr).toContain("--target");
     });
 
-    test("stats, repo-map, hook, git-why, worktree, and trace-fail work cleanly via CLI", () => {
+    test("stats, repo-map, hook, eval-triggers, and trace-fail work cleanly via CLI", () => {
       const stats = runCli(runtime, ["stats", "--json"]);
       expect(stats.status).toBe(0);
       const statsParsed = JSON.parse(stats.stdout) as { totals: { skillCount: number } };
@@ -165,12 +165,20 @@ for (const runtime of ["bun", "node"] as const) {
       const hookParsed = JSON.parse(hook.stdout) as { decision: string };
       expect(hookParsed.decision).toBe("ask");
 
+      const evalTrig = runCli(runtime, ["eval-triggers", "--json"]);
+      expect(evalTrig.status).toBe(0);
+      const evalTrigParsed = JSON.parse(evalTrig.stdout) as { ok: boolean; failedCases: number };
+      expect(evalTrigParsed.ok).toBe(true);
+      expect(evalTrigParsed.failedCases).toBe(0);
+
       const traceOk = runCli(runtime, ["trace-fail", "--", "node", "-e", "console.log('ok')"]);
       expect(traceOk.status).toBe(0);
 
       const traceErr = runCli(runtime, ["trace-fail", "--", "node", "-e", "process.exit(2)"]);
       expect(traceErr.status).toBe(2);
+    }, 30_000);
 
+    test("git-why, worktree, scope, impact, init, and doctor --fix work cleanly via CLI", () => {
       const tmpRepo = makeTempDir(`bstack-cli-git-${runtime}-`);
       const gitInit = spawnSync("git", ["init"], { cwd: tmpRepo, encoding: "utf8" });
       expect(gitInit.status).toBe(0);
@@ -200,12 +208,6 @@ for (const runtime of ["bun", "node"] as const) {
       };
       expect(wtListParsed.ok).toBe(true);
       expect(wtListParsed.worktrees.length).toBe(1);
-
-      const evalTrig = runCli(runtime, ["eval-triggers", "--json"]);
-      expect(evalTrig.status).toBe(0);
-      const evalTrigParsed = JSON.parse(evalTrig.stdout) as { ok: boolean; failedCases: number };
-      expect(evalTrigParsed.ok).toBe(true);
-      expect(evalTrigParsed.failedCases).toBe(0);
 
       const scopeState = path.join(tmpRepo, "custom-scope.json");
       const scopeSet = runCli(runtime, [

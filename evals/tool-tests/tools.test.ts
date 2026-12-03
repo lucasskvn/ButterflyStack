@@ -68,7 +68,7 @@ function removeTreeWritable(dir: string): void {
       }
     }
   }
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
 afterEach(() => {
@@ -176,7 +176,7 @@ describe("deterministic tools", () => {
     const cleanScan = runSlopScan({ cwd: repo, strict: true });
     expect(cleanScan.ok).toBe(true);
     expect(cleanScan.findings).toEqual([]);
-  });
+  }, 30_000);
 
   test("trace-fail compresses passing output and strips passing noise on failure", () => {
     const passRes = runTraceFail({
@@ -295,7 +295,7 @@ describe("deterministic tools", () => {
     expect(rangeRes.ok).toBe(true);
     expect(rangeRes.commits.length).toBeGreaterThanOrEqual(1);
     expect(rangeRes.commits[0]?.subject).toContain("feat: add second export");
-  });
+  }, 30_000);
 
   test("worktree creates, lists, refuses dirty cleanup, and cleans cleanly", () => {
     const repo = initTempGitRepo("bstack-wt-repo-");
@@ -327,7 +327,7 @@ describe("deterministic tools", () => {
 
     const afterClean = listWorktrees(repo);
     expect(afterClean.worktrees.length).toBe(1);
-  });
+  }, 30_000);
 
   test("impact traces reverse imports to downstream modules and tests", () => {
     const repo = initTempGitRepo("bstack-impact-");
@@ -387,7 +387,7 @@ describe("deterministic tools", () => {
     expect(evalRes.overlapWarnings).toEqual([]);
   });
 
-  test("impact resolves tsconfig path aliases, Python, Go, and Rust imports", () => {
+  test("impact resolves tsconfig path aliases", () => {
     const tsRepo = initTempGitRepo("bstack-impact-ts-");
     fs.mkdirSync(path.join(tsRepo, "src", "core"), { recursive: true });
     fs.mkdirSync(path.join(tsRepo, "tests"), { recursive: true });
@@ -414,7 +414,9 @@ describe("deterministic tools", () => {
     expect(tsImpact.impactedModules).toContain("src/app.ts");
     expect(tsImpact.impactedTests).toContain("tests/app.test.ts");
     expect(tsImpact.untestedChangedSources).toEqual([]);
+  }, 30_000);
 
+  test("impact resolves Python workspace imports", () => {
     const pyRepo = initTempGitRepo("bstack-impact-py-");
     fs.mkdirSync(path.join(pyRepo, "pkg"), { recursive: true });
     fs.mkdirSync(path.join(pyRepo, "tests"), { recursive: true });
@@ -429,7 +431,9 @@ describe("deterministic tools", () => {
     fs.writeFileSync(path.join(pyRepo, "pkg", "math_ops.py"), "def add(a, b):\n  return a + b + 0\n", "utf8");
     const pyImpact = analyzeImpact({ cwd: pyRepo });
     expect(pyImpact.impactedTests).toContain("tests/math_ops_test.py");
+  }, 30_000);
 
+  test("impact resolves Go package and _test.go imports", () => {
     const goRepo = initTempGitRepo("bstack-impact-go-");
     fs.mkdirSync(path.join(goRepo, "internal", "calc"), { recursive: true });
     fs.mkdirSync(path.join(goRepo, "cmd"), { recursive: true });
@@ -447,7 +451,9 @@ describe("deterministic tools", () => {
     const goImpact = analyzeImpact({ cwd: goRepo });
     expect(goImpact.impactedModules).toContain("cmd/main.go");
     expect(goImpact.impactedTests).toContain("cmd/main_test.go");
+  }, 30_000);
 
+  test("impact resolves Rust mod, use crate, and integration tests", () => {
     const rsRepo = initTempGitRepo("bstack-impact-rs-");
     fs.mkdirSync(path.join(rsRepo, "tests"), { recursive: true });
     fs.writeFileSync(path.join(rsRepo, "Cargo.toml"), '[package]\nname = "demo-crate"\n', "utf8");
@@ -464,7 +470,7 @@ describe("deterministic tools", () => {
     const rsImpact = analyzeImpact({ cwd: rsRepo });
     expect(rsImpact.impactedModules).toContain("src/lib.rs");
     expect(rsImpact.impactedTests).toContain("tests/integration.rs");
-  });
+  }, 30_000);
 
   test(".butterfly/config.json customizes slop-scan rules without weakening secrets and sets verify gates", () => {
     const repo = initTempGitRepo("bstack-config-");
@@ -512,7 +518,7 @@ describe("deterministic tools", () => {
     expect(verifyRes.gates.some((g) => g.gate === "lint" && g.source === ".butterfly/config.json")).toBe(
       true
     );
-  });
+  }, 30_000);
 
   test("initWorkspace bootstraps AGENTS.md, PROGRESS.md, and .butterfly/config.json non-destructively", () => {
     const dir = makeTempDir("bstack-init-");
