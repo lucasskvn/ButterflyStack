@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <!-- Outer safe margin ~10% (bounds roughly x:14..114, y:16..112) -->
+  <!-- Upper wings -->
+  <path d="M61 56 L22 24 C16 19 14 28 16 38 L24 62 C27 70 38 72 58 64 Z" fill="#6366F1" stroke="#312E81" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M67 56 L106 24 C112 19 114 28 112 38 L104 62 C101 70 90 72 70 64 Z" fill="#6366F1" stroke="#312E81" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Lower wings -->
+  <path d="M58 66 L28 74 C21 76 20 86 27 96 L42 108 C49 112 56 105 60 88 Z" fill="#06B6D4" stroke="#164E63" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M70 66 L100 74 C107 76 108 86 101 96 L86 108 C79 112 72 105 68 88 Z" fill="#06B6D4" stroke="#164E63" stroke-width="3" stroke-linejoin="round"/>
+  <!-- Wing accents -->
+  <circle cx="35" cy="46" r="5" fill="#E0E7FF"/>
+  <circle cx="93" cy="46" r="5" fill="#E0E7FF"/>
+  <!-- Body & antennae -->
+  <rect x="60" y="38" width="8" height="60" rx="4" fill="#1E1B4B" stroke="#E0E7FF" stroke-width="2"/>
+  <path d="M62 39 C58 28 52 22 45 20" stroke="#1E1B4B" stroke-width="3" stroke-linecap="round"/>
+  <path d="M66 39 C70 28 76 22 83 20" stroke="#1E1B4B" stroke-width="3" stroke-linecap="round"/>
+  <path d="M62 39 C58 28 52 22 45 20" stroke="#A5B4FC" stroke-width="1.2" stroke-linecap="round"/>
+  <path d="M66 39 C70 28 76 22 83 20" stroke="#A5B4FC" stroke-width="1.2" stroke-linecap="round"/>
+</svg>

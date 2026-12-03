@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "hooks": [
+    {
+      "name": "careful-shell",
+      "event": "PreToolUse",
+      "matcher": "run_command|Bash|shell",
+      "enabled": true,
+      "description": "Flags or blocks high-blast-radius shell commands such as recursive deletes, force pushes, hard resets, and destructive SQL."
+    },
+    {
+      "name": "secret-shield",
+      "event": "PreToolUse",
+      "matcher": "*",
+      "enabled": true,
+      "description": "Blocks tool calls whose arguments contain API keys, tokens, or private key headers before they touch disk or logs."
+    },
+    {
+      "name": "loop-breaker",
+      "event": "PostToolUse",
+      "matcher": "*",
+      "enabled": true,
+      "description": "Detects repeated failing tool calls or unverified edit loops and instructs the agent to stop, revert probes, and re-hypothesize."
+    }
+  ]
+}

@@ -1,0 +1,325 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  buildDiffBrief,
+  buildRepoMap,
+  cleanWorktree,
+  computeRepoStats,
+  createWorktree,
+  listWorktrees,
+  runGitWhy,
+  runSlopScan,
+  runTraceFail,
+  runVerify,
+  scaffoldAgent,
+  scaffoldSkill,
+  validateRepository,
+} from "../../packages/core/src/index.ts";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function git(cwd: string, args: string[]): void {
+  const res = spawnSync("git", args, { cwd, encoding: "utf8" });
+  if (res.status !== 0) {
+    throw new Error(`git ${args.join(" ")} failed: ${res.stderr}`);
+  }
+}
+
+function initTempGitRepo(prefix: string): string {
+  const dir = makeTempDir(prefix);
+  git(dir, ["init"]);
+  git(dir, ["config", "user.name", "Test User"]);
+  git(dir, ["config", "user.email", "test@example.com"]);
+  fs.mkdirSync(path.join(dir, "src"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "src", "app.ts"), "export const val = 1;\n", "utf8");
+  git(dir, ["add", "."]);
+  git(dir, ["commit", "-m", "init"]);
+  return dir;
+}
+
+function removeTreeWritable(dir: string): void {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      removeTreeWritable(full);
+    } else {
+      try {
+        fs.chmodSync(full, 0o666);
+      } catch {
+        // ignore
+      }
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) removeTreeWritable(dir);
+  }
+});
+
+describe("deterministic tools", () => {
+  test("repo-map detects stack, scripts, git state, and gates", () => {
+    const live = buildRepoMap(REPO_ROOT);
+    expect(live.stacks).toContain("typescript");
+    expect(live.stacks).toContain("bun");
+    expect(live.packageManager).toBe("bun");
+    expect(live.gates.some((g) => g.gate === "validate")).toBe(true);
+    expect(live.gates.some((g) => g.gate === "test")).toBe(true);
+
+    const tmp = makeTempDir("bstack-repomap-");
+    fs.writeFileSync(
+      path.join(tmp, "package.json"),
+      JSON.stringify({ name: "demo-app", scripts: { test: "node -e 'process.exit(0)'" } }),
+      "utf8"
+    );
+    const map = buildRepoMap(tmp);
+    expect(map.name).toBe("demo-app");
+    expect(map.git.isGitRepo).toBe(false);
+    expect(map.stacks).toContain("node/js");
+    expect(map.gates.some((g) => g.gate === "test")).toBe(true);
+  });
+
+  test("diff-brief summarizes churn, buckets, and missing test signal", () => {
+    const repo = initTempGitRepo("bstack-diffbrief-");
+    fs.writeFileSync(
+      path.join(repo, "src", "app.ts"),
+      "export const val = 1;\nexport const two = 2;\n",
+      "utf8"
+    );
+    fs.writeFileSync(path.join(repo, "README.md"), "# Demo\n", "utf8");
+
+    const brief = buildDiffBrief({ cwd: repo });
+    expect(brief.isGitRepo).toBe(true);
+    expect(brief.filesChanged).toBe(2);
+    expect(brief.buckets.source).toBe(1);
+    expect(brief.buckets.docs).toBe(1);
+    expect(brief.buckets.tests).toBe(0);
+    expect(brief.signals.some((s) => s.includes("without corresponding test changes"))).toBe(true);
+  });
+
+  test("slop-scan detects secrets, conflict markers, debug logs, suppressions, inline comments, and empty catch", () => {
+    const repo = initTempGitRepo("bstack-slop-");
+    const fakeAws = "AKIA" + "IOSFODNN7EXAMPLE";
+    const dirtyContent = [
+      "#!/usr/bin/env node",
+      "export function demo() {",
+      "  const url = \"https://example.com\";",
+      "  const re = /^https?:\\/\\//;",
+      "  // @ts-ignore",
+      "  // explanatory inline comment",
+      "  const x = 1; // trailing note",
+      "  console.log('debug');",
+      "  try { return 1; } catch (e) {}",
+      `  const key = "${fakeAws}";`,
+      "<<<<<<< HEAD",
+      "  return url + re.source + x + key;",
+      "}",
+      "",
+    ].join("\n");
+
+    fs.writeFileSync(path.join(repo, "src", "app.ts"), dirtyContent, "utf8");
+    fs.writeFileSync(path.join(repo, "src", "helper.py"), "x = 1 # python comment\n", "utf8");
+
+    const scan = runSlopScan({ cwd: repo, strict: true });
+    expect(scan.ok).toBe(false);
+    expect(scan.errors).toBe(2);
+    expect(scan.findings.some((f) => f.rule === "SECRET_EXPOSED" && f.line === 10)).toBe(true);
+    expect(scan.findings.some((f) => f.rule === "MERGE_CONFLICT_MARKER" && f.line === 11)).toBe(
+      true
+    );
+    expect(scan.findings.some((f) => f.rule === "TYPE_OR_LINT_SUPPRESSION" && f.line === 5)).toBe(
+      true
+    );
+    expect(scan.findings.some((f) => f.rule === "INLINE_COMMENT" && f.file === "src/app.ts" && f.line === 6)).toBe(
+      true
+    );
+    expect(scan.findings.some((f) => f.rule === "INLINE_COMMENT" && f.file === "src/app.ts" && f.line === 7)).toBe(
+      true
+    );
+    expect(scan.findings.some((f) => f.rule === "INLINE_COMMENT" && f.file === "src/helper.py" && f.line === 1)).toBe(
+      true
+    );
+    expect(scan.findings.some((f) => f.rule === "INLINE_COMMENT" && (f.line === 1 || f.line === 3 || f.line === 4) && f.file === "src/app.ts")).toBe(
+      false
+    );
+    expect(scan.findings.some((f) => f.rule === "DEBUG_LOG" && f.line === 8)).toBe(true);
+    expect(scan.findings.some((f) => f.rule === "EMPTY_CATCH" && f.line === 9)).toBe(true);
+    expect(scan.findings.some((f) => f.snippet.includes(fakeAws))).toBe(false);
+
+    fs.rmSync(path.join(repo, "src", "helper.py"));
+    fs.writeFileSync(
+      path.join(repo, "src", "app.ts"),
+      "#!/usr/bin/env node\n// SPDX-License-Identifier: MIT\nexport const url = \"https://example.com\";\nexport const re = /^https?:\\/\\//;\n",
+      "utf8"
+    );
+    const cleanScan = runSlopScan({ cwd: repo, strict: true });
+    expect(cleanScan.ok).toBe(true);
+    expect(cleanScan.findings).toEqual([]);
+  });
+
+  test("trace-fail compresses passing output and strips passing noise on failure", () => {
+    const passRes = runTraceFail({
+      cwd: REPO_ROOT,
+      command: ["node", "-e", "for (let i = 0; i < 30; i++) console.log('(pass) test ' + i);"],
+    });
+    expect(passRes.ok).toBe(true);
+    expect(passRes.exitCode).toBe(0);
+    expect(passRes.compressedLines).toBeLessThanOrEqual(8);
+
+    const failScript = [
+      "for (let i = 0; i < 120; i++) console.log('(pass) ok item ' + i);",
+      "console.error('AssertionError: expected 1 to equal 2');",
+      "console.error('    at src/widget.ts:42:5');",
+      "process.exit(1);",
+    ].join(" ");
+    const failRes = runTraceFail({
+      cwd: REPO_ROOT,
+      command: ["node", "-e", failScript],
+      maxLines: 20,
+    });
+    expect(failRes.ok).toBe(false);
+    expect(failRes.exitCode).toBe(1);
+    expect(failRes.compressedLines).toBeLessThan(failRes.rawLines);
+    const joined = failRes.summaryLines.join("\n");
+    expect(joined).toContain("AssertionError");
+    expect(joined).not.toContain("(pass) ok item 0");
+  });
+
+  test("verify detects and runs gates in isolated temp fixture", () => {
+    const tmp = makeTempDir("bstack-verify-");
+    fs.writeFileSync(
+      path.join(tmp, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        scripts: {
+          lint: "node -e \"console.log('lint ok')\"",
+          test: "node -e \"console.log('test ok')\"",
+        },
+      }),
+      "utf8"
+    );
+
+    const pass = runVerify({ cwd: tmp });
+    expect(pass.ok).toBe(true);
+    expect(pass.gates.length).toBe(2);
+    expect(pass.gates.every((g) => g.ok)).toBe(true);
+
+    fs.writeFileSync(
+      path.join(tmp, "package.json"),
+      JSON.stringify({
+        name: "verify-fixture",
+        scripts: {
+          lint: "node -e \"console.log('lint ok')\"",
+          test: "node -e \"console.error('FAIL fixture test'); process.exit(1)\"",
+        },
+      }),
+      "utf8"
+    );
+    const fail = runVerify({ cwd: tmp });
+    expect(fail.ok).toBe(false);
+    expect(fail.gates.find((g) => g.gate === "lint")?.ok).toBe(true);
+    expect(fail.gates.find((g) => g.gate === "test")?.ok).toBe(false);
+  }, 15_000);
+
+  test("stats reports core budget, all skills, agents, and adapter footprints", () => {
+    const stats = computeRepoStats(REPO_ROOT);
+    expect(stats.principles.coreBytes).toBeLessThanOrEqual(stats.principles.coreMaxBytes);
+    expect(stats.totals.skillCount).toBe(15);
+    expect(stats.totals.agentCount).toBe(4);
+    expect(stats.adapters.length).toBe(5);
+    expect(stats.totals.discoveryTokens).toBeGreaterThan(0);
+  });
+
+  test("scaffold creates spec-compliant skill and agent that pass validateRepository", () => {
+    const tmp = makeTempDir("bstack-scaffold-");
+    fs.cpSync(path.join(REPO_ROOT, "butterfly.manifest.json"), path.join(tmp, "butterfly.manifest.json"));
+    fs.cpSync(path.join(REPO_ROOT, "assets"), path.join(tmp, "assets"), { recursive: true });
+    fs.cpSync(path.join(REPO_ROOT, "principles"), path.join(tmp, "principles"), { recursive: true });
+    fs.cpSync(path.join(REPO_ROOT, "skills"), path.join(tmp, "skills"), { recursive: true });
+    fs.cpSync(path.join(REPO_ROOT, "agents"), path.join(tmp, "agents"), { recursive: true });
+    fs.cpSync(path.join(REPO_ROOT, "hooks"), path.join(tmp, "hooks"), { recursive: true });
+
+    const skillRes = scaffoldSkill(tmp, { name: "bisect-regression", category: "debugging" });
+    expect(skillRes.manifestUpdated).toBe(true);
+    expect(fs.existsSync(path.join(tmp, "skills", "bisect-regression", "SKILL.md"))).toBe(true);
+
+    const agentRes = scaffoldAgent(tmp, { name: "security-auditor" });
+    expect(agentRes.manifestUpdated).toBe(true);
+    expect(fs.existsSync(path.join(tmp, "agents", "security-auditor.md"))).toBe(true);
+
+    const validation = validateRepository(tmp);
+    expect(validation.ok).toBe(true);
+    expect(validation.errors).toEqual([]);
+    expect(validation.warnings).toEqual([]);
+    expect(validation.stats.skillsChecked).toBe(16);
+    expect(validation.stats.agentsChecked).toBe(5);
+  });
+
+  test("git-why returns commit rationale for whole file and line range", () => {
+    const repo = initTempGitRepo("bstack-gitwhy-");
+    fs.writeFileSync(
+      path.join(repo, "src", "app.ts"),
+      "export const val = 1;\nexport const two = 2;\n",
+      "utf8"
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "feat: add second export for telemetry"]);
+
+    const wholeFile = runGitWhy({ cwd: repo, file: "src/app.ts" });
+    expect(wholeFile.ok).toBe(true);
+    expect(wholeFile.commits.length).toBe(2);
+    expect(wholeFile.commits[0]?.subject).toContain("feat: add second export");
+
+    const rangeRes = runGitWhy({ cwd: repo, file: "src/app.ts", lineRange: "2:2" });
+    expect(rangeRes.ok).toBe(true);
+    expect(rangeRes.commits.length).toBeGreaterThanOrEqual(1);
+    expect(rangeRes.commits[0]?.subject).toContain("feat: add second export");
+  });
+
+  test("worktree creates, lists, refuses dirty cleanup, and cleans cleanly", () => {
+    const repo = initTempGitRepo("bstack-wt-repo-");
+    const wtRoot = makeTempDir("bstack-wt-dest-");
+
+    const initial = listWorktrees(repo);
+    expect(initial.ok).toBe(true);
+    expect(initial.worktrees.length).toBe(1);
+
+    const created = createWorktree({ cwd: repo, name: "arena-a", destRoot: wtRoot });
+    expect(created.ok).toBe(true);
+    expect(fs.existsSync(created.path)).toBe(true);
+
+    const afterCreate = listWorktrees(repo);
+    expect(afterCreate.ok).toBe(true);
+    expect(afterCreate.worktrees.length).toBe(2);
+    expect(afterCreate.worktrees.some((w) => w.branch === "bstack/arena-a")).toBe(true);
+
+    const dirtyFile = path.join(created.path, "dirty.txt");
+    fs.writeFileSync(dirtyFile, "uncommitted", "utf8");
+    const dirtyClean = cleanWorktree({ cwd: repo, name: "arena-a", destRoot: wtRoot });
+    expect(dirtyClean.ok).toBe(false);
+    expect(dirtyClean.error).toContain("uncommitted changes");
+
+    fs.rmSync(dirtyFile);
+    const cleaned = cleanWorktree({ cwd: repo, name: "arena-a", destRoot: wtRoot });
+    expect(cleaned.ok).toBe(true);
+    expect(fs.existsSync(created.path)).toBe(false);
+
+    const afterClean = listWorktrees(repo);
+    expect(afterClean.worktrees.length).toBe(1);
+  });
+});

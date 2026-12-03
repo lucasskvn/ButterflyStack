@@ -1,0 +1,47 @@
+# Tools and Guardrail Hooks Guide
+
+ButterflyStack pairs procedural `SKILL.md` workflows with deterministic CLI tools and cross-agent lifecycle hooks.
+
+## Deterministic CLI Tools
+
+| Command | Purpose | Key Options |
+| :--- | :--- | :--- |
+| `bstack repo-map` | Detects git branch/status, language stacks, package manager, scripts, top entries, and runnable quality gates | `--cwd <dir>`, `--json` |
+| `bstack diff-brief` | Summarizes git diff churn across `source`, `tests`, `docs`, and `config` buckets and surfaces risk signals | `--cwd <dir>`, `--base <ref>`, `--staged`, `--json` |
+| `bstack slop-scan` | Scans added lines in git diffs (plus untracked text files) for secrets, merge conflict markers, debug logs, suppressions, inline comments (`[no-inline-comments]`), empty catches, and TODOs | `--cwd <dir>`, `--base <ref>`, `--staged`, `--strict`, `--json` |
+| `bstack git-why <file>` | Shows commit history & rationale (`git log --follow` or `-L`) for a file or line range | `--line <start:end>`, `--limit <n>`, `--cwd <dir>`, `--json` |
+| `bstack worktree <cmd>` | Lists, creates (`bstack/<name>`), and safely cleans clean isolated git worktrees for `arena` and `swarm-slice` | `--base <ref>`, `--dest <dir>`, `--cwd <dir>`, `--json` |
+| `bstack trace-fail -- <cmd>` | Runs a command, strips ANSI noise, passing lines, and external/internal stack frames, and caps failure output | `--cwd <dir>`, `--max-lines <n>`, `--json` |
+| `bstack verify` | Auto-detects `validate`, `typecheck`, `lint`, `test`, and `build` gates and runs them through `trace-fail` | `--cwd <dir>`, `--only <gates>`, `--max-lines <n>`, `--json` |
+| `bstack stats` | Reports byte, line, and estimated token budgets across core principles (`6,000`-byte cap), skills, agents, and adapters | `--json` |
+| `bstack new <skill\|agent> <name>` | Scaffolds a spec-compliant skill or agent and registers it in `butterfly.manifest.json` | `--category <cat>`, `--dry-run`, `--json` |
+
+### `slop-scan` Rules
+
+- **Errors (`exit 1` by default):** `SECRET_EXPOSED`, `MERGE_CONFLICT_MARKER`.
+- **Warnings (`exit 1` with `--strict`):** `DEBUG_LOG` (skipped in test/markdown files), `TYPE_OR_LINT_SUPPRESSION`, `INLINE_COMMENT` (string/regex-aware check on code extensions; ignores shebangs, `/// <reference` directives, and `SPDX-License-Identifier` / `Copyright (c)` headers), `EMPTY_CATCH`, `LEFTOVER_TODO`.
+
+## Cross-Agent Guardrail Hooks
+
+`bstack hook <hook-name> --adapter <adapter>` normalizes incoming agent JSON payloads (from stdin or `--input`), runs the shared guardrail evaluator, and emits the harness-specific JSON response on stdout. Pass `--with-hooks` to `bstack install` / `bstack doctor` on `antigravity`, `claude`, or `cursor` to generate and inspect native hook configs automatically.
+
+### Supported Hooks
+
+1. **`careful-shell`** (`PreToolUse`):
+   - Returns `deny` for catastrophic commands (`rm -rf /`, `rm -rf ~`, `rm -rf *`, `mkfs.*`, `dd ... of=/dev/`, fork bombs).
+   - Returns `ask` for high-blast-radius commands (`rm -rf`, `Remove-Item -Recurse -Force`, `git push --force`/`-f`, `git reset --hard`, `git clean -f`, `DROP TABLE`/`DATABASE`, `TRUNCATE TABLE`, `chmod -R 777`).
+   - Returns `allow` otherwise.
+2. **`secret-shield`** (`PreToolUse`):
+   - Scans command lines and file edit/write arguments for AWS access keys, GitHub tokens, Stripe live keys, Slack tokens, and PEM private key headers.
+   - Returns `deny` with the matched rule identifier without echoing the secret value.
+3. **`loop-breaker`** (`PostToolUse` / `PreToolUse`):
+   - Tracks a per-session rolling window (last 10 tool calls in `--state-file` or `os.tmpdir()/bstack-loop-breaker.json`).
+   - On 2 consecutive identical failures: emits `ATTACK_THE_PREMISE` warning prompting the agent to falsify its shared assumption before a 3rd attempt.
+   - On 3+ consecutive identical failures: emits `CIRCUIT_BREAKER_LOOP` warning (`[circuit-breaker]`) instructing the agent to stop, revert failed probes, and ask for direction.
+   - On 5+ consecutive edits to the same file without verification: emits `CONSECUTIVE_EDIT_CHURN` warning.
+
+### Adapter Output Contracts
+
+- `antigravity` (`agy`): `PreToolUse` emits `{ decision, reason }`; `PostToolUse` emits `{}` when clean or `{ loopDetected: true, rule, reason }`.
+- `claude` (`claude-code`): `PreToolUse` emits `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason } }`; `PostToolUse` emits `{}` or `{ decision: "block", reason }`.
+- `cursor`, `gemini`, `generic`: emits `{ decision, hook, rule, reason }`.

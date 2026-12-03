@@ -1,0 +1,205 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { safeRemoveLink } from "../../packages/core/src/index.ts";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const CLI_PATH = path.join(REPO_ROOT, "packages", "cli", "src", "index.ts");
+const tempDirs: string[] = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function cleanupTree(dir: string): void {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    const st = fs.lstatSync(full);
+    if (st.isSymbolicLink()) {
+      safeRemoveLink(full);
+    } else if (st.isDirectory()) {
+      cleanupTree(full);
+    } else {
+      try {
+        fs.chmodSync(full, 0o666);
+      } catch {
+      }
+    }
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) cleanupTree(dir);
+  }
+});
+
+function runCli(runtime: "bun" | "node", args: string[]) {
+  const proc = spawnSync(runtime, [CLI_PATH, ...args], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  return {
+    status: proc.status,
+    stdout: proc.stdout ?? "",
+    stderr: proc.stderr ?? "",
+  };
+}
+
+for (const runtime of ["bun", "node"] as const) {
+  describe(`bstack CLI (${runtime})`, () => {
+    test("validate --json succeeds", () => {
+      const res = runCli(runtime, ["validate", "--json"]);
+      expect(res.status).toBe(0);
+      const parsed = JSON.parse(res.stdout) as { ok: boolean; errors: unknown[] };
+      expect(parsed.ok).toBe(true);
+      expect(parsed.errors).toEqual([]);
+    });
+
+    test("list --json includes butterfly skill, researcher agent, and 5 adapters", () => {
+      const res = runCli(runtime, ["list", "--json"]);
+      expect(res.status).toBe(0);
+      const parsed = JSON.parse(res.stdout) as {
+        skills: Array<{ name: string }>;
+        agents: Array<{ name: string }>;
+        adapters: Array<{ id: string }>;
+      };
+      expect(parsed.skills.some((s) => s.name === "butterfly")).toBe(true);
+      expect(parsed.agents.some((a) => a.name === "researcher")).toBe(true);
+      expect(parsed.adapters.length).toBe(5);
+    });
+
+    test("install -> doctor -> uninstall lifecycle works in isolated temp directory", () => {
+      const dest = makeTempDir(`bstack-cli-${runtime}-`);
+
+      const dryRun = runCli(runtime, [
+        "install",
+        "--target",
+        "all",
+        "--scope",
+        "project",
+        "--dry-run",
+        "--dest",
+        dest,
+      ]);
+      expect(dryRun.status).toBe(0);
+      expect(fs.readdirSync(dest)).toEqual([]);
+
+      const install = runCli(runtime, [
+        "install",
+        "--target",
+        "all",
+        "--scope",
+        "project",
+        "--dest",
+        dest,
+        "--json",
+      ]);
+      expect(install.status).toBe(0);
+      const installParsed = JSON.parse(install.stdout) as { ok: boolean };
+      expect(installParsed.ok).toBe(true);
+
+      const doctor = runCli(runtime, [
+        "doctor",
+        "--target",
+        "all",
+        "--scope",
+        "project",
+        "--dest",
+        dest,
+        "--json",
+      ]);
+      expect(doctor.status).toBe(0);
+      const doctorParsed = JSON.parse(doctor.stdout) as { ok: boolean };
+      expect(doctorParsed.ok).toBe(true);
+
+      const uninstall = runCli(runtime, [
+        "uninstall",
+        "--target",
+        "all",
+        "--scope",
+        "project",
+        "--dest",
+        dest,
+        "--json",
+      ]);
+      expect(uninstall.status).toBe(0);
+      const uninstallParsed = JSON.parse(uninstall.stdout) as { ok: boolean };
+      expect(uninstallParsed.ok).toBe(true);
+    });
+
+    test("missing --target on install exits 1 with helpful message", () => {
+      const res = runCli(runtime, ["install"]);
+      expect(res.status).toBe(1);
+      expect(res.stderr).toContain("--target");
+    });
+
+    test("stats, repo-map, hook, git-why, worktree, and trace-fail work cleanly via CLI", () => {
+      const stats = runCli(runtime, ["stats", "--json"]);
+      expect(stats.status).toBe(0);
+      const statsParsed = JSON.parse(stats.stdout) as { totals: { skillCount: number } };
+      expect(statsParsed.totals.skillCount).toBe(15);
+
+      const map = runCli(runtime, ["repo-map", "--json"]);
+      expect(map.status).toBe(0);
+      const mapParsed = JSON.parse(map.stdout) as { stacks: string[] };
+      expect(mapParsed.stacks).toContain("typescript");
+
+      const hook = runCli(runtime, [
+        "hook",
+        "careful-shell",
+        "--adapter",
+        "antigravity",
+        "--input",
+        JSON.stringify({ toolCall: { name: "run_command", args: { CommandLine: "git push --force" } } }),
+      ]);
+      expect(hook.status).toBe(0);
+      const hookParsed = JSON.parse(hook.stdout) as { decision: string };
+      expect(hookParsed.decision).toBe("ask");
+
+      const traceOk = runCli(runtime, ["trace-fail", "--", "node", "-e", "console.log('ok')"]);
+      expect(traceOk.status).toBe(0);
+
+      const traceErr = runCli(runtime, ["trace-fail", "--", "node", "-e", "process.exit(2)"]);
+      expect(traceErr.status).toBe(2);
+
+      const tmpRepo = makeTempDir(`bstack-cli-git-${runtime}-`);
+      const gitInit = spawnSync("git", ["init"], { cwd: tmpRepo, encoding: "utf8" });
+      expect(gitInit.status).toBe(0);
+      spawnSync("git", ["config", "user.name", "CLI Test"], { cwd: tmpRepo, encoding: "utf8" });
+      spawnSync("git", ["config", "user.email", "cli@example.com"], {
+        cwd: tmpRepo,
+        encoding: "utf8",
+      });
+      fs.writeFileSync(path.join(tmpRepo, "index.ts"), "export const v = 1;\n", "utf8");
+      spawnSync("git", ["add", "."], { cwd: tmpRepo, encoding: "utf8" });
+      spawnSync("git", ["commit", "-m", "init: base file"], { cwd: tmpRepo, encoding: "utf8" });
+
+      const gitWhyRes = runCli(runtime, ["git-why", "index.ts", "--cwd", tmpRepo, "--json"]);
+      expect(gitWhyRes.status).toBe(0);
+      const gitWhyParsed = JSON.parse(gitWhyRes.stdout) as {
+        ok: boolean;
+        commits: Array<{ subject: string }>;
+      };
+      expect(gitWhyParsed.ok).toBe(true);
+      expect(gitWhyParsed.commits[0]?.subject).toBe("init: base file");
+
+      const wtListRes = runCli(runtime, ["worktree", "list", "--cwd", tmpRepo, "--json"]);
+      expect(wtListRes.status).toBe(0);
+      const wtListParsed = JSON.parse(wtListRes.stdout) as {
+        ok: boolean;
+        worktrees: unknown[];
+      };
+      expect(wtListParsed.ok).toBe(true);
+      expect(wtListParsed.worktrees.length).toBe(1);
+    });
+  });
+}

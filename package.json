@@ -1,0 +1,23 @@
+{
+  "name": "butterfly-stack",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "bstack": "./packages/cli/src/index.ts"
+  },
+  "scripts": {
+    "bstack": "bun packages/cli/src/index.ts",
+    "check": "bun packages/cli/src/index.ts validate && bun test",
+    "validate": "bun packages/cli/src/index.ts validate",
+    "list": "bun packages/cli/src/index.ts list",
+    "doctor": "bun packages/cli/src/index.ts doctor",
+    "stats": "bun packages/cli/src/index.ts stats",
+    "repo-map": "bun packages/cli/src/index.ts repo-map",
+    "diff-brief": "bun packages/cli/src/index.ts diff-brief",
+    "slop-scan": "bun packages/cli/src/index.ts slop-scan",
+    "git-why": "bun packages/cli/src/index.ts git-why",
+    "verify": "bun packages/cli/src/index.ts verify",
+    "test": "bun test"
+  }
+}

@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "name": "butterfly-stack",
+  "displayName": "ButterflyStack",
+  "version": "0.4.0",
+  "description": "Cross-agent software engineering skills, principles, guardrails, and deterministic tools.",
+  "author": {
+    "name": "Lucas Sangkhavongs"
+  },
+  "repository": "https://github.com/lucasskvn/ButterflyStack",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Route this task with butterfly mode before editing any files",
+    "Investigate the root cause of this bug and reproduce it first",
+    "Review my branch diff for correctness, edge cases, and slop"
+  ],
+  "budgets": {
+    "corePrinciplesMaxBytes": 6000,
+    "skillMaxLines": 250,
+    "skillNameMaxChars": 64,
+    "skillDescriptionMaxChars": 1024
+  },
+  "principles": {
+    "core": "principles/core.md",
+    "safety": "principles/safety.md"
+  },
+  "skills": [
+    {
+      "name": "butterfly",
+      "path": "skills/butterfly",
+      "category": "router",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "grill-me",
+      "path": "skills/grill-me",
+      "category": "alignment",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "investigate",
+      "path": "skills/investigate",
+      "category": "lifecycle",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "plan-change",
+      "path": "skills/plan-change",
+      "category": "lifecycle",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "implement",
+      "path": "skills/implement",
+      "category": "lifecycle",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "interrogate",
+      "path": "skills/interrogate",
+      "category": "review",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "prove-it",
+      "path": "skills/prove-it",
+      "category": "verification",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "deslop",
+      "path": "skills/deslop",
+      "category": "cleanup",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "handoff",
+      "path": "skills/handoff",
+      "category": "workflow",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "prune-rules",
+      "path": "skills/prune-rules",
+      "category": "maintenance",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "comprehend",
+      "path": "skills/comprehend",
+      "category": "comprehension",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "architect",
+      "path": "skills/architect",
+      "category": "design",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "statechart",
+      "path": "skills/statechart",
+      "category": "design",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "arena",
+      "path": "skills/arena",
+      "category": "multi-agent",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "swarm-slice",
+      "path": "skills/swarm-slice",
+      "category": "multi-agent",
+      "profiles": ["core", "full"]
+    }
+  ],
+  "agents": [
+    {
+      "name": "researcher",
+      "path": "agents/researcher.md",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "reviewer",
+      "path": "agents/reviewer.md",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "verifier",
+      "path": "agents/verifier.md",
+      "profiles": ["core", "full"]
+    },
+    {
+      "name": "architect",
+      "path": "agents/architect.md",
+      "profiles": ["core", "full"]
+    }
+  ],
+  "hooksFile": "hooks/definitions.json"
+}
