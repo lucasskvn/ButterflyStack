@@ -166,6 +166,7 @@ export function scaffoldAgent(
     "description: >-",
     `  Specialized ${title} subagent persona for focused, verifiable engineering analysis.`,
     "mode: read-only",
+    "modelTier: balanced",
     "---",
     "",
     `# ${title} Agent`,
@@ -192,6 +193,7 @@ export function scaffoldAgent(
           name: options.name,
           path: `agents/${options.name}.md`,
           profiles: ["core", "full"],
+          modelTier: "balanced",
         },
       ],
     };

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { buildDefaultProjectConfig } from "../config.ts";
 import { upsertManagedBlock } from "../managed-block.ts";
 import { loadManifest } from "../manifest.ts";
 import { buildRepoMap } from "./repo-map.ts";
@@ -142,17 +143,12 @@ export function initWorkspace(options: {
       dryRun
     )
   );
-  const starterConfig = {
-    slopScan: {
-      ignorePaths: [],
-      ignoreRulesByPath: {},
-    },
-  };
+  const starterConfig = buildDefaultProjectConfig(manifest);
   actions.push(
     createStarterFile(
       path.join(absCwd, ".butterfly", "config.json"),
       "config",
-      ".butterfly/config.json starter config",
+      ".butterfly/config.json unified stack config",
       `${JSON.stringify(starterConfig, null, 2)}\n`,
       dryRun
     )

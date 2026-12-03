@@ -1,4 +1,5 @@
 import path from "node:path";
+import { loadProjectConfig } from "../config.ts";
 import { buildRepoMap } from "./repo-map.ts";
 import { runTraceFail } from "./trace-fail.ts";
 
@@ -27,6 +28,7 @@ export function runVerify(options: {
 }): VerifyResult {
   const absCwd = path.resolve(options.cwd);
   const start = Date.now();
+  const verifyConfig = loadProjectConfig(absCwd).verify;
   const repoMap = buildRepoMap(absCwd);
 
   const onlySet =
@@ -53,7 +55,8 @@ export function runVerify(options: {
     const trace = runTraceFail({
       cwd: absCwd,
       command: candidate.command,
-      maxLines: options.maxLines ?? 50,
+      maxLines: options.maxLines ?? verifyConfig?.maxLines ?? 50,
+      timeoutMs: verifyConfig?.timeoutMs,
     });
     gates.push({
       gate: candidate.gate,

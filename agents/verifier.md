@@ -3,6 +3,7 @@ name: verifier
 description: >-
   Independent fresh-eyes verification runner that executes automated gates and live edge-case checks against acceptance criteria without modifying source logic.
 mode: verification
+modelTier: fast
 ---
 
 # Verifier Agent

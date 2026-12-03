@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ALL_ADAPTERS } from "../../packages/adapters/src/index.ts";
-import { loadManifest, safeRemoveLink } from "../../packages/core/src/index.ts";
+import { loadManifest, parseFrontmatter, safeRemoveLink } from "../../packages/core/src/index.ts";
 import type { InstallMode, InstallScope } from "../../packages/core/src/index.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -264,7 +264,7 @@ describe("adapter --with-hooks wiring", () => {
         hooks: { PreToolUse: unknown[]; PostToolUse: unknown[] };
       };
       expect(installed.model).toBe("sonnet");
-      expect(installed.hooks.PreToolUse.length).toBe(4);
+      expect(installed.hooks.PreToolUse.length).toBe(5);
       expect(installed.hooks.PostToolUse.length).toBe(1);
 
       expect(claude.uninstall(ctx).ok).toBe(true);
@@ -440,5 +440,157 @@ describe("adapter --with-mcp wiring", () => {
       expect(after.mcpServers["other"]).toBeDefined();
       expect(after.mcpServers["butterfly-stack"]).toBeUndefined();
     }
+  });
+
+  test("compiles role-based model routing for claude and antigravity and respects project config overrides and drift", () => {
+    const claude = ALL_ADAPTERS.find((a) => a.id === "claude");
+    const agy = ALL_ADAPTERS.find((a) => a.id === "antigravity");
+    expect(claude).toBeDefined();
+    expect(agy).toBeDefined();
+    if (!claude || !agy) return;
+
+    const claudeDest = makeTempDest("role-claude");
+    const claudeCtx = {
+      repoRoot: REPO_ROOT,
+      manifest,
+      scope: "project" as const,
+      mode: "copy" as const,
+      profile: "core" as const,
+      destBase: claudeDest,
+      dryRun: false,
+    };
+    expect(claude.install(claudeCtx).ok).toBe(true);
+    expect(claude.doctor(claudeCtx).ok).toBe(true);
+
+    const researcherClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "researcher.md"), "utf8")
+    );
+    const verifierClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "verifier.md"), "utf8")
+    );
+    const reviewerClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "reviewer.md"), "utf8")
+    );
+    const architectClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "architect.md"), "utf8")
+    );
+    expect(researcherClaude.data["model"]).toBe("haiku");
+    expect(verifierClaude.data["model"]).toBe("haiku");
+    expect(reviewerClaude.data["model"]).toBe("opus");
+    expect(architectClaude.data["model"]).toBe("opus");
+
+    fs.mkdirSync(path.join(claudeDest, ".butterfly"), { recursive: true });
+    fs.writeFileSync(
+      path.join(claudeDest, ".butterfly", "config.json"),
+      JSON.stringify({ agents: { modelTiers: { researcher: "reasoning" } } }, null, 2),
+      "utf8"
+    );
+    const driftedDoc = claude.doctor(claudeCtx);
+    expect(driftedDoc.ok).toBe(false);
+    expect(
+      driftedDoc.checks.find((c) => c.name === "agent:researcher")?.status
+    ).toBe("warn");
+
+    expect(claude.install(claudeCtx).ok).toBe(true);
+    expect(claude.doctor(claudeCtx).ok).toBe(true);
+    const overriddenClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "researcher.md"), "utf8")
+    );
+    expect(overriddenClaude.data["model"]).toBe("opus");
+
+    const agyDest = makeTempDest("role-agy");
+    const agyCtx = {
+      repoRoot: REPO_ROOT,
+      manifest,
+      scope: "global" as const,
+      mode: "copy" as const,
+      profile: "core" as const,
+      destBase: agyDest,
+      dryRun: false,
+    };
+    expect(agy.install(agyCtx).ok).toBe(true);
+    expect(agy.doctor(agyCtx).ok).toBe(true);
+
+    const agyAgentsDir = path.join(agyDest, ".gemini", "config", "plugins", "butterfly-stack", "agents");
+    const researcherAgyRaw = fs.readFileSync(path.join(agyAgentsDir, "researcher.md"), "utf8");
+    const reviewerAgyRaw = fs.readFileSync(path.join(agyAgentsDir, "reviewer.md"), "utf8");
+    const verifierAgyRaw = fs.readFileSync(path.join(agyAgentsDir, "verifier.md"), "utf8");
+
+    const researcherAgy = parseFrontmatter(researcherAgyRaw);
+    const reviewerAgy = parseFrontmatter(reviewerAgyRaw);
+    const verifierAgy = parseFrontmatter(verifierAgyRaw);
+
+    expect(researcherAgy.data["subagent"]).toBe("true");
+    expect(researcherAgy.data["mainAgent"]).toBe("false");
+    expect(researcherAgy.data["model"]).toBeUndefined();
+    expect(researcherAgyRaw).toContain("subagent: true");
+    expect(researcherAgyRaw).toContain("mainAgent: false");
+    expect(researcherAgyRaw).toContain('Pass Model \\"flash\\"');
+    expect(researcherAgyRaw).not.toContain("tools:");
+
+    expect(reviewerAgy.data["subagent"]).toBe("true");
+    expect(reviewerAgy.data["mainAgent"]).toBe("false");
+    expect(reviewerAgyRaw).toContain('Pass Model \\"pro\\"');
+
+    expect(verifierAgy.data["subagent"]).toBe("true");
+    expect(verifierAgy.data["mainAgent"]).toBe("false");
+    expect(verifierAgyRaw).toContain('Pass Model \\"flash\\"');
+    expect(verifierAgyRaw).toContain("tools: [read_file, run_command, manage_task]");
+    expect(verifierAgy.data["tools"]).toBe("[read_file, run_command, manage_task]");
+
+    fs.mkdirSync(path.join(claudeDest, ".butterfly"), { recursive: true });
+    fs.writeFileSync(
+      path.join(claudeDest, ".butterfly", "config.json"),
+      JSON.stringify(
+        {
+          agents: {
+            modelTiers: { researcher: "reasoning" },
+            models: { claude: { reviewer: "claude-opus-4-6" } },
+          },
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+    expect(claude.install(claudeCtx).ok).toBe(true);
+    const customReviewerClaude = parseFrontmatter(
+      fs.readFileSync(path.join(claudeDest, ".claude", "agents", "reviewer.md"), "utf8")
+    );
+    expect(customReviewerClaude.data["model"]).toBe("claude-opus-4-6");
+
+    fs.mkdirSync(path.join(agyDest, ".butterfly"), { recursive: true });
+    fs.writeFileSync(
+      path.join(agyDest, ".butterfly", "config.json"),
+      JSON.stringify(
+        {
+          agents: {
+            models: {
+              antigravity: {
+                fast: "flash_lite",
+                architect: "flash",
+              },
+            },
+          },
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+    const agyHooksCtx = { ...agyCtx, withHooks: true };
+    expect(agy.install(agyHooksCtx).ok).toBe(true);
+    const overriddenResearcherAgy = fs.readFileSync(path.join(agyAgentsDir, "researcher.md"), "utf8");
+    const overriddenArchitectAgy = fs.readFileSync(path.join(agyAgentsDir, "architect.md"), "utf8");
+    expect(overriddenResearcherAgy).toContain('Pass Model \\"flash_lite\\"');
+    expect(overriddenArchitectAgy).toContain('Pass Model \\"flash\\"');
+
+    const bundleHooks = JSON.parse(
+      fs.readFileSync(
+        path.join(agyDest, ".gemini", "config", "plugins", "butterfly-stack", "hooks.json"),
+        "utf8"
+      )
+    ) as Record<string, unknown>;
+    expect(bundleHooks["butterfly-model-router"]).toBeDefined();
   });
 });

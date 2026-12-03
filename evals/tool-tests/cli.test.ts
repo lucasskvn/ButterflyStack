@@ -235,6 +235,16 @@ for (const runtime of ["bun", "node"] as const) {
       expect(initParsed.ok).toBe(true);
       expect(fs.existsSync(path.join(tmpRepo, "PROGRESS.md"))).toBe(true);
 
+      const cfgRes = runCli(runtime, ["config", "--cwd", tmpRepo, "--json"]);
+      expect(cfgRes.status).toBe(0);
+      const cfgParsed = JSON.parse(cfgRes.stdout) as {
+        exists: boolean;
+        config: { schemaVersion: number; hooks: { enabled: Record<string, boolean> } };
+      };
+      expect(cfgParsed.exists).toBe(true);
+      expect(cfgParsed.config.schemaVersion).toBe(1);
+      expect(cfgParsed.config.hooks.enabled["secret-shield"]).toBe(true);
+
       const fixDest = makeTempDir(`bstack-fix-${runtime}-`);
       const installFix = runCli(runtime, [
         "install",

@@ -56,6 +56,7 @@ function isRuleIgnoredForFile(
   slopConfig?: SlopScanConfig
 ): boolean {
   if (NEVER_IGNORABLE_SLOP_RULES.has(rule)) return false;
+  if (slopConfig?.ignoreRules?.includes(rule)) return true;
   const map = slopConfig?.ignoreRulesByPath;
   if (!map) return false;
   for (const [pattern, ignoredRules] of Object.entries(map)) {
@@ -335,8 +336,8 @@ export function runSlopScan(options: {
   strict?: boolean;
 }): SlopScanResult {
   const absCwd = path.resolve(options.cwd);
-  const strict = Boolean(options.strict);
   const slopConfig = loadProjectConfig(absCwd).slopScan;
+  const strict = options.strict ?? slopConfig?.strict ?? false;
 
   const inside = runSubprocess("git", ["rev-parse", "--is-inside-work-tree"], { cwd: absCwd });
   if (inside.exitCode !== 0 || inside.stdout.trim() !== "true") {

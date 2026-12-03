@@ -50,12 +50,20 @@ Every skill follows the [`agentskills.io`](https://agentskills.io) `SKILL.md` sp
 
 ## 4 Specialist Agents
 
-| Agent | Mode | Role | Source |
-| :--- | :--- | :--- | :--- |
-| `researcher` | `read-only` | Call-path tracer, git-history investigator, and grounded fact finder | [`agents/researcher.md`](../agents/researcher.md) |
-| `architect` | `read-only` | First-principles subsystem & interface options comparator | [`agents/architect.md`](../agents/architect.md) |
-| `reviewer` | `read-only` | Adversarial diff, edge-case, architecture, and security auditor (`[BLOCKER]` Proven-Findings Bar) | [`agents/reviewer.md`](../agents/reviewer.md) |
-| `verifier` | `verification` | Fresh-eyes gate runner executing real tests & edge-case checks without editing logic | [`agents/verifier.md`](../agents/verifier.md) |
+Each agent carries a portable `modelTier` (`fast`, `balanced`, `reasoning`, or `inherit`) compiled per target harness by `bstack install`:
+- `fast` -> Antigravity `Model "flash"` / Claude `haiku`
+- `reasoning` -> Antigravity `Model "pro"` / Claude `opus`
+- `balanced` -> Antigravity parent default (`inherit`) / Claude `sonnet`
+- `inherit` -> inherit caller model
+
+Projects bootstrapped with `bstack init` get `.butterfly/config.json` with editable `agents.modelTiers` (`{ "researcher": "reasoning" }`) and `agents.models` (per-agent or per-tier target mappings for `antigravity` and `claude`), applied by `bstack install` and enforced at runtime by the `model-router` hook.
+
+| Agent | Mode | Model Tier | Role | Source |
+| :--- | :--- | :--- | :--- | :--- |
+| `researcher` | `read-only` | `fast` | Call-path tracer, git-history investigator, and grounded fact finder | [`agents/researcher.md`](../agents/researcher.md) |
+| `architect` | `read-only` | `reasoning` | First-principles subsystem & interface options comparator | [`agents/architect.md`](../agents/architect.md) |
+| `reviewer` | `read-only` | `reasoning` | Adversarial diff, edge-case, architecture, and security auditor (`[BLOCKER]` Proven-Findings Bar) | [`agents/reviewer.md`](../agents/reviewer.md) |
+| `verifier` | `verification` | `fast` | Fresh-eyes gate runner executing real tests & edge-case checks without editing logic | [`agents/verifier.md`](../agents/verifier.md) |
 
 ## Tagged Engineering Principles
 

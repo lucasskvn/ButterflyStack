@@ -179,4 +179,24 @@ describe("validateRepository", () => {
     expect(res.errors.some((e) => e.code === "BROKEN_RELATIVE_LINK")).toBe(true);
     expect(res.errors.some((e) => e.code === "UNREGISTERED_SKILL_DIR")).toBe(true);
   });
+
+  test("fails when agent modelTier is invalid or mismatches manifest", () => {
+    const dir = createTempFixtureRepo();
+    const agentPath = path.join(dir, "agents/researcher.md");
+    const origAgent = fs.readFileSync(agentPath, "utf8");
+    fs.writeFileSync(
+      agentPath,
+      origAgent.replace("modelTier: fast", "modelTier: reasoning"),
+      "utf8"
+    );
+
+    const mismatchRes = validateRepository(dir);
+    expect(mismatchRes.ok).toBe(false);
+    expect(mismatchRes.errors.some((e) => e.code === "AGENT_MODEL_TIER_MISMATCH")).toBe(true);
+
+    fs.writeFileSync(agentPath, origAgent.replace("modelTier: fast", "modelTier: turbo"), "utf8");
+    const invalidRes = validateRepository(dir);
+    expect(invalidRes.ok).toBe(false);
+    expect(invalidRes.errors.some((e) => e.code === "AGENT_MODEL_TIER_INVALID")).toBe(true);
+  });
 });

@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { loadProjectConfig } from "../config.ts";
 import { isPathInside } from "../fs-link.ts";
 
 export interface ScopeState {
@@ -30,6 +31,35 @@ export function getScope(options: { cwd: string; stateFile?: string }): ScopeRes
   const absCwd = path.resolve(options.cwd);
   const stateFile = resolveScopeFile(absCwd, options.stateFile);
   if (!fs.existsSync(stateFile)) {
+    const defaultPathsRaw = loadProjectConfig(absCwd).scope?.defaultPaths ?? [];
+    const defaultPaths: string[] = [];
+    for (const raw of defaultPathsRaw) {
+      const trimmed = raw.trim();
+      if (!trimmed) continue;
+      const resolved = path.isAbsolute(trimmed)
+        ? path.resolve(trimmed)
+        : path.resolve(absCwd, trimmed);
+      if (!isPathInside(resolved, absCwd)) continue;
+      const rel = path.relative(absCwd, resolved).replace(/\\/g, "/") || ".";
+      if (!defaultPaths.includes(rel)) {
+        defaultPaths.push(rel);
+      }
+    }
+    if (defaultPaths.length > 0) {
+      return {
+        action: "get",
+        stateFile,
+        active: true,
+        state: {
+          active: true,
+          cwd: absCwd,
+          paths: defaultPaths,
+          updatedAt: "",
+        },
+        ok: true,
+        detail: `Frozen via .butterfly/config.json: ${defaultPaths.join(", ")}`,
+      };
+    }
     return {
       action: "get",
       stateFile,

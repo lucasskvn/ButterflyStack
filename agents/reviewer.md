@@ -3,6 +3,7 @@ name: reviewer
 description: >-
   Read-only adversarial diff, edge-case, architecture, and security reviewer enforcing the Proven-Findings Bar (`[BLOCKER]` with concrete failing input or traced path) and `[review-pingpong-cap]`.
 mode: read-only
+modelTier: reasoning
 ---
 
 # Reviewer Agent

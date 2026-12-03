@@ -20,6 +20,7 @@ import {
   initWorkspace,
   listWorktrees,
   loadManifest,
+  resolveEffectiveProjectConfig,
   runGitWhy,
   runSlopScan,
   runTraceFail,
@@ -32,6 +33,7 @@ import {
 import type { HookAdapterId, HookName, HooksRegistry } from "../../core/src/index.ts";
 import { parseCliArgs } from "./args.ts";
 import {
+  formatConfigReport,
   formatDiffBrief,
   formatDoctorReports,
   formatGitWhy,
@@ -93,12 +95,13 @@ function resolveHookName(raw?: string): HookName {
     raw === "careful-shell" ||
     raw === "secret-shield" ||
     raw === "loop-breaker" ||
-    raw === "freeze-scope"
+    raw === "freeze-scope" ||
+    raw === "model-router"
   ) {
     return raw;
   }
   throw new Error(
-    `Unknown or missing hook '${String(raw ?? "")}'. Expected: careful-shell, secret-shield, loop-breaker, or freeze-scope.`
+    `Unknown or missing hook '${String(raw ?? "")}'. Expected: careful-shell, secret-shield, loop-breaker, freeze-scope, or model-router.`
   );
 }
 
@@ -149,7 +152,7 @@ function main(argv: readonly string[]): number {
       cwd: targetCwd,
       base: parsed.base,
       staged: parsed.staged,
-      strict: parsed.strict,
+      strict: parsed.strict ? true : undefined,
     });
     if (parsed.json) {
       console.log(JSON.stringify(scan, null, 2));
@@ -216,7 +219,8 @@ function main(argv: readonly string[]): number {
 
     let payload: unknown;
     try {
-      payload = rawText.trim().length > 0 ? JSON.parse(rawText) : {};
+      const cleanedText = rawText.replace(/^\uFEFF/, "");
+      payload = cleanedText.trim().length > 0 ? JSON.parse(cleanedText) : {};
     } catch (err) {
       console.error(
         `[FAIL] Invalid hook JSON input: ${err instanceof Error ? err.message : String(err)}`
@@ -378,6 +382,16 @@ function main(argv: readonly string[]): number {
       console.log(formatInitResult(res));
     }
     return res.ok ? 0 : 1;
+  }
+
+  if (parsed.command === "config") {
+    const resolved = resolveEffectiveProjectConfig(targetCwd, manifest);
+    if (parsed.json) {
+      console.log(JSON.stringify(resolved, null, 2));
+    } else {
+      console.log(formatConfigReport(resolved));
+    }
+    return 0;
   }
 
   if (parsed.command === "validate") {

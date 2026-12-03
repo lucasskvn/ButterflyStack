@@ -1,4 +1,5 @@
 import path from "node:path";
+import { loadProjectConfig, matchesConfigPath } from "../config.ts";
 import { runSubprocess } from "./exec.ts";
 
 export type DiffFileBucket = "source" | "tests" | "docs" | "config";
@@ -113,6 +114,13 @@ export function buildDiffBrief(options: {
     };
   }
 
+  const diffConfig = loadProjectConfig(absCwd).diffBrief;
+  const ignorePatterns = diffConfig?.ignorePaths ?? [];
+  const shouldIgnore = (filePath: string): boolean => {
+    const norm = filePath.replace(/\\/g, "/");
+    return ignorePatterns.some((pat) => matchesConfigPath(norm, pat));
+  };
+
   const filesMap = new Map<string, DiffFileStat>();
   for (const line of diffRes.stdout.split(/\r?\n/)) {
     if (!line.trim()) continue;
@@ -121,6 +129,7 @@ export function buildDiffBrief(options: {
     const ins = parts[0] === "-" ? 0 : Number.parseInt(parts[0] ?? "0", 10) || 0;
     const del = parts[1] === "-" ? 0 : Number.parseInt(parts[1] ?? "0", 10) || 0;
     const filePath = parts.slice(2).join("\t");
+    if (shouldIgnore(filePath)) continue;
     filesMap.set(filePath, {
       path: filePath,
       bucket: classifyFileBucket(filePath),
@@ -135,7 +144,7 @@ export function buildDiffBrief(options: {
       for (const line of statusRes.stdout.split(/\r?\n/)) {
         if (!line.startsWith("?? ")) continue;
         const filePath = line.slice(3).trim();
-        if (filePath.length > 0 && !filesMap.has(filePath)) {
+        if (filePath.length > 0 && !filesMap.has(filePath) && !shouldIgnore(filePath)) {
           filesMap.set(filePath, {
             path: filePath,
             bucket: classifyFileBucket(filePath),
@@ -161,14 +170,16 @@ export function buildDiffBrief(options: {
     deletions += f.deletions;
   }
 
+  const largeDiffLines = diffConfig?.largeDiffLines ?? 500;
+  const broadFilesCount = diffConfig?.broadFilesCount ?? 15;
   const signals: string[] = [];
   if (buckets.source > 0 && buckets.tests === 0) {
     signals.push("Source files changed without corresponding test changes.");
   }
-  if (insertions + deletions > 500) {
+  if (insertions + deletions > largeDiffLines) {
     signals.push(`Large diff (${insertions + deletions} lines changed); consider splitting or careful review.`);
   }
-  if (files.length > 15) {
+  if (files.length > broadFilesCount) {
     signals.push(`Broad change footprint (${files.length} files touched).`);
   }
   if (files.some((f) => f.untracked)) {

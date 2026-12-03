@@ -1,10 +1,75 @@
 {
+  "schemaVersion": 1,
+  "agents": {
+    "modelTiers": {
+      "researcher": "fast",
+      "reviewer": "reasoning",
+      "verifier": "fast",
+      "architect": "reasoning"
+    },
+    "models": {
+      "antigravity": {
+        "fast": "flash",
+        "balanced": "inherit",
+        "reasoning": "pro",
+        "inherit": "inherit"
+      },
+      "claude": {
+        "fast": "haiku",
+        "balanced": "sonnet",
+        "reasoning": "opus",
+        "inherit": "inherit"
+      }
+    }
+  },
+  "hooks": {
+    "enabled": {
+      "careful-shell": true,
+      "secret-shield": true,
+      "loop-breaker": true,
+      "freeze-scope": true,
+      "model-router": true
+    },
+    "carefulShell": {
+      "extraAskPatterns": [],
+      "extraDenyPatterns": []
+    },
+    "loopBreaker": {
+      "attackPremiseAt": 2,
+      "circuitBreakerAt": 3,
+      "editChurnAt": 5,
+      "historyWindow": 10
+    }
+  },
   "slopScan": {
+    "strict": false,
     "ignorePaths": [],
+    "ignoreRules": [],
     "ignoreRulesByPath": {
       "packages/cli/src/index.ts": [
         "DEBUG_LOG"
       ]
     }
+  },
+  "verify": {
+    "maxLines": 50,
+    "timeoutMs": 120000,
+    "gates": []
+  },
+  "diffBrief": {
+    "largeDiffLines": 500,
+    "broadFilesCount": 15,
+    "ignorePaths": []
+  },
+  "impact": {
+    "ignoreDirs": [],
+    "pathAliases": {}
+  },
+  "worktree": {
+    "branchPrefix": "bstack/",
+    "baseDir": ""
+  },
+  "scope": {
+    "defaultPaths": []
   }
 }

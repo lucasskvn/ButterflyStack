@@ -535,6 +535,87 @@ describe("deterministic tools", () => {
     expect(fs.readFileSync(path.join(dir, "AGENTS.md"), "utf8")).toContain("<!-- butterfly-stack:start -->");
     expect(fs.existsSync(path.join(dir, "PROGRESS.md"))).toBe(true);
     expect(fs.existsSync(path.join(dir, ".butterfly", "config.json"))).toBe(true);
+    const initConfig = JSON.parse(
+      fs.readFileSync(path.join(dir, ".butterfly", "config.json"), "utf8")
+    ) as {
+      schemaVersion?: number;
+      agents?: {
+        modelTiers?: Record<string, string>;
+        models?: {
+          antigravity?: Record<string, string>;
+          claude?: Record<string, string>;
+        };
+      };
+      hooks?: {
+        enabled?: Record<string, boolean>;
+        carefulShell?: { extraAskPatterns?: string[]; extraDenyPatterns?: string[] };
+        loopBreaker?: Record<string, number>;
+      };
+      slopScan?: Record<string, unknown>;
+      verify?: Record<string, unknown>;
+      diffBrief?: Record<string, unknown>;
+      impact?: Record<string, unknown>;
+      worktree?: Record<string, unknown>;
+      scope?: Record<string, unknown>;
+    };
+    expect(initConfig.schemaVersion).toBe(1);
+    expect(initConfig.agents?.modelTiers).toEqual({
+      researcher: "fast",
+      reviewer: "reasoning",
+      verifier: "fast",
+      architect: "reasoning",
+    });
+    expect(initConfig.agents?.models?.antigravity).toEqual({
+      fast: "flash",
+      balanced: "inherit",
+      reasoning: "pro",
+      inherit: "inherit",
+    });
+    expect(initConfig.agents?.models?.claude).toEqual({
+      fast: "haiku",
+      balanced: "sonnet",
+      reasoning: "opus",
+      inherit: "inherit",
+    });
+    expect(initConfig.hooks?.enabled?.["model-router"]).toBe(true);
+    expect(initConfig.hooks?.enabled?.["secret-shield"]).toBe(true);
+    expect(initConfig.hooks?.carefulShell).toEqual({
+      extraAskPatterns: [],
+      extraDenyPatterns: [],
+    });
+    expect(initConfig.hooks?.loopBreaker).toEqual({
+      attackPremiseAt: 2,
+      circuitBreakerAt: 3,
+      editChurnAt: 5,
+      historyWindow: 10,
+    });
+    expect(initConfig.slopScan).toEqual({
+      strict: false,
+      ignorePaths: [],
+      ignoreRules: [],
+      ignoreRulesByPath: {},
+    });
+    expect(initConfig.verify).toEqual({
+      maxLines: 50,
+      timeoutMs: 120000,
+      gates: [],
+    });
+    expect(initConfig.diffBrief).toEqual({
+      largeDiffLines: 500,
+      broadFilesCount: 15,
+      ignorePaths: [],
+    });
+    expect(initConfig.impact).toEqual({
+      ignoreDirs: [],
+      pathAliases: {},
+    });
+    expect(initConfig.worktree).toEqual({
+      branchPrefix: "bstack/",
+      baseDir: "",
+    });
+    expect(initConfig.scope).toEqual({
+      defaultPaths: [],
+    });
     expect(first.detectedGates.some((g) => g.startsWith("test:"))).toBe(true);
 
     const second = initWorkspace({ cwd: dir, repoRoot: REPO_ROOT });
@@ -543,4 +624,105 @@ describe("deterministic tools", () => {
     expect(second.actions.find((a) => a.kind === "progress")?.status).toBe("skipped");
     expect(second.actions.find((a) => a.kind === "config")?.status).toBe("skipped");
   });
+
+  test("unified .butterfly/config.json drives slopScan, diffBrief, impact, worktree, scope, verify, and handles UTF-8 BOM", () => {
+    const dir = initTempGitRepo("bstack-unified-cfg-");
+    fs.mkdirSync(path.join(dir, ".butterfly"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "generated"), { recursive: true });
+    fs.mkdirSync(path.join(dir, "vendor-custom"), { recursive: true });
+
+    fs.writeFileSync(path.join(dir, "src", "core.ts"), "export const x = 1;\n", "utf8");
+    fs.writeFileSync(
+      path.join(dir, "vendor-custom", "use.ts"),
+      "import { x } from '../src/core';\nexport const y = x;\n",
+      "utf8"
+    );
+    git(dir, ["add", "."]);
+    git(dir, ["commit", "-m", "add fixture files"]);
+
+    const unifiedConfig = {
+      schemaVersion: 1,
+      slopScan: {
+        strict: true,
+        ignoreRules: ["INLINE_COMMENT", "SECRET_EXPOSED"],
+      },
+      verify: {
+        maxLines: 3,
+        gates: [
+          {
+            gate: "test",
+            command: ["node", "-e", "for (let i=1;i<=10;i++) console.log('line-'+i); process.exit(1);"],
+          },
+        ],
+      },
+      diffBrief: {
+        largeDiffLines: 2,
+        broadFilesCount: 1,
+        ignorePaths: ["generated/**"],
+      },
+      impact: {
+        ignoreDirs: ["vendor-custom"],
+      },
+      worktree: {
+        branchPrefix: "feat/",
+        baseDir: ".wt-out",
+      },
+      scope: {
+        defaultPaths: ["src", "../outside"],
+      },
+    };
+    fs.writeFileSync(
+      path.join(dir, ".butterfly", "config.json"),
+      `\uFEFF${JSON.stringify(unifiedConfig, null, 2)}\n`,
+      "utf8"
+    );
+
+    const inlineCommentLine = ["export const x = 2;", "// suppressed inline comment"].join(" ");
+    fs.writeFileSync(
+      path.join(dir, "src", "core.ts"),
+      [inlineCommentLine, "export const y = 3;", "console.log(x, y);"].join("\n") + "\n",
+      "utf8"
+    );
+    fs.writeFileSync(path.join(dir, "src", "extra.ts"), "export const z = 1;\n", "utf8");
+    fs.writeFileSync(path.join(dir, "generated", "gen.ts"), "export const g = 1;\n", "utf8");
+
+    const slopRes = runSlopScan({ cwd: dir });
+    expect(slopRes.strict).toBe(true);
+    expect(slopRes.ok).toBe(false);
+    expect(slopRes.findings.some((f) => f.rule === "INLINE_COMMENT")).toBe(false);
+    expect(slopRes.findings.some((f) => f.rule === "DEBUG_LOG")).toBe(true);
+
+    const fakeToken = `ghp_${"a".repeat(36)}`;
+    fs.writeFileSync(
+      path.join(dir, "src", "extra.ts"),
+      `export const tok = '${fakeToken}';\n`,
+      "utf8"
+    );
+    const secretScan = runSlopScan({ cwd: dir });
+    expect(secretScan.ok).toBe(false);
+    expect(secretScan.findings.some((f) => f.rule === "SECRET_EXPOSED")).toBe(true);
+
+    const briefRes = buildDiffBrief({ cwd: dir });
+    expect(briefRes.files.some((f) => f.path.startsWith("generated/"))).toBe(false);
+    expect(briefRes.signals.some((s) => s.includes("Large diff"))).toBe(true);
+    expect(briefRes.signals.some((s) => s.includes("Broad change footprint"))).toBe(true);
+
+    const impactRes = analyzeImpact({ cwd: dir });
+    expect(impactRes.impactedModules.some((m) => m.includes("vendor-custom/"))).toBe(false);
+
+    const scopeRes = getScope({ cwd: dir });
+    expect(scopeRes.active).toBe(true);
+    expect(scopeRes.state?.paths).toEqual(["src"]);
+
+    const verifyRes = runVerify({ cwd: dir });
+    expect(verifyRes.ok).toBe(false);
+    expect((verifyRes.gates[0]?.summaryLines.length ?? 99) <= 3).toBe(true);
+
+    const wtCreate = createWorktree({ cwd: dir, name: "demo" });
+    expect(wtCreate.ok).toBe(true);
+    expect(wtCreate.branch).toBe("feat/demo");
+    expect(wtCreate.path.replace(/\\/g, "/")).toContain("/.wt-out/demo");
+    const wtClean = cleanWorktree({ cwd: dir, name: "demo" });
+    expect(wtClean.ok).toBe(true);
+  }, 30_000);
 });

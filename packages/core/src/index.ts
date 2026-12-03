@@ -27,14 +27,40 @@ export {
 
 export { validateRepository } from "./validator.ts";
 
-export { loadProjectConfig, matchesConfigPath } from "./config.ts";
+export {
+  DEFAULT_AGENT_MODELS,
+  DEFAULT_DIFF_BRIEF_CONFIG,
+  DEFAULT_HOOKS_ENABLED,
+  DEFAULT_LOOP_BREAKER_CONFIG,
+  DEFAULT_VERIFY_CONFIG,
+  DEFAULT_WORKTREE_CONFIG,
+  VALID_ANTIGRAVITY_MODELS,
+  buildDefaultProjectConfig,
+  loadProjectConfig,
+  matchesConfigPath,
+  normalizeWorktreeBranchPrefix,
+  resolveConfiguredAgentModel,
+  resolveEffectiveProjectConfig,
+} from "./config.ts";
 export type {
+  AgentModelTarget,
+  AgentModelsConfig,
+  AgentsConfig,
+  AntigravitySubagentModel,
   ButterflyProjectConfig,
+  CarefulShellConfig,
+  DiffBriefConfig,
+  HooksConfig,
   ImpactConfig,
+  LoopBreakerConfig,
+  ResolvedAgentModel,
+  ResolvedProjectConfig,
+  ScopeConfig,
   SlopScanConfig,
   VerifyConfig,
   VerifyGateConfig,
   VerifyGateName,
+  WorktreeConfig,
 } from "./config.ts";
 
 export {
@@ -114,9 +140,12 @@ export type {
   HookName,
 } from "./hooks/index.ts";
 
+export { VALID_AGENT_MODEL_TIERS } from "./types.ts";
+
 export type {
   AdapterId,
   AgentManifestEntry,
+  AgentModelTier,
   BudgetConfig,
   ButterflyManifest,
   DoctorCheck,

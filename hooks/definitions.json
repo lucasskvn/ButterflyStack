@@ -28,6 +28,13 @@
       "matcher": "write_file|edit_file|Write|Edit|MultiEdit",
       "enabled": true,
       "description": "Blocks file edits outside the active bstack scope path allowlist when scope freeze is enabled."
+    },
+    {
+      "name": "model-router",
+      "event": "PreToolUse",
+      "matcher": "invoke_subagent|Agent|Task",
+      "enabled": true,
+      "description": "Applies per-project .butterfly/config.json subagent model routing on subagent tool calls."
     }
   ]
 }

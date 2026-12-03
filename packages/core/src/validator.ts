@@ -2,12 +2,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseFrontmatter } from "./frontmatter.ts";
 import { loadManifest } from "./manifest.ts";
+import { VALID_AGENT_MODEL_TIERS } from "./types.ts";
 import type {
+  AgentModelTier,
   ButterflyManifest,
   HooksRegistry,
   ValidationIssue,
   ValidationResult,
 } from "./types.ts";
+
+const VALID_AGENT_MODEL_TIER_SET = new Set<string>(VALID_AGENT_MODEL_TIERS);
 
 const KEBAB_CASE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const PORTABLE_SKILL_KEYS = new Set([
@@ -435,6 +439,37 @@ export function validateRepository(repoRoot: string): ValidationResult {
         code: "AGENT_DESCRIPTION_MISSING",
         file: relPath,
         message: "Agent frontmatter 'description' must be a non-empty string.",
+      });
+    }
+
+    const fmTier = parsed.data["modelTier"];
+    const manifestTier = agent.modelTier;
+    const validFmTier = typeof fmTier === "string" && VALID_AGENT_MODEL_TIER_SET.has(fmTier);
+    const validManifestTier =
+      typeof manifestTier === "string" && VALID_AGENT_MODEL_TIER_SET.has(manifestTier);
+
+    if (manifestTier !== undefined && !validManifestTier) {
+      issues.push({
+        severity: "error",
+        code: "AGENT_MODEL_TIER_INVALID",
+        file: "butterfly.manifest.json",
+        message: `Agent '${agent.name}' manifest modelTier '${String(manifestTier)}' must be one of: ${VALID_AGENT_MODEL_TIERS.join(", ")}.`,
+      });
+    }
+    if (fmTier !== undefined && !validFmTier) {
+      issues.push({
+        severity: "error",
+        code: "AGENT_MODEL_TIER_INVALID",
+        file: relPath,
+        message: `Agent frontmatter 'modelTier' '${String(fmTier)}' must be one of: ${VALID_AGENT_MODEL_TIERS.join(", ")}.`,
+      });
+    }
+    if (validFmTier && validManifestTier && fmTier !== manifestTier) {
+      issues.push({
+        severity: "error",
+        code: "AGENT_MODEL_TIER_MISMATCH",
+        file: relPath,
+        message: `Agent frontmatter modelTier '${String(fmTier)}' must match manifest modelTier '${String(manifestTier)}'.`,
       });
     }
 

@@ -74,7 +74,8 @@ export const claudeAdapter: AgentAdapter = {
         agents,
         paths.agentsDir,
         ctx.mode,
-        ctx.dryRun
+        ctx.dryRun,
+        { target: "claude", configRoot: ctx.destBase }
       ),
       installManagedRulesBlock(paths.rulesFile, rulesBody, ctx.dryRun),
       ...(ctx.withHooks
@@ -127,7 +128,10 @@ export const claudeAdapter: AgentAdapter = {
 
     const checks: DoctorCheck[] = [
       ...inspectSkillsInDir(ctx.repoRoot, skills, paths.skillsDir),
-      ...inspectAgentsInDir(ctx.repoRoot, agents, paths.agentsDir),
+      ...inspectAgentsInDir(ctx.repoRoot, agents, paths.agentsDir, {
+        target: "claude",
+        configRoot: ctx.destBase,
+      }),
       inspectManagedRulesBlock("rules:CLAUDE.md", paths.rulesFile),
       ...(ctx.withHooks ? [inspectClaudeHooks(paths.settingsFile, ctx.repoRoot)] : []),
       ...(ctx.withMcp

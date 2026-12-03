@@ -20,6 +20,7 @@ export type CliCommand =
   | "scope"
   | "eval-triggers"
   | "init"
+  | "config"
   | "help";
 
 export interface ParsedCliArgs {
@@ -72,6 +73,7 @@ const VALID_COMMANDS = new Set<CliCommand>([
   "scope",
   "eval-triggers",
   "init",
+  "config",
   "help",
 ]);
 

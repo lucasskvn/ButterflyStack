@@ -1,4 +1,5 @@
 import path from "node:path";
+import { loadProjectConfig } from "../config.ts";
 import { runSubprocess, stripAnsi } from "./exec.ts";
 
 export interface TraceFailResult {
@@ -82,7 +83,10 @@ export function runTraceFail(options: {
   }
 
   const args = options.command.slice(1);
-  const res = runSubprocess(cmd, args, { cwd: absCwd, timeoutMs: options.timeoutMs });
+  const verifyConfig = loadProjectConfig(absCwd).verify;
+  const effectiveMaxLines = options.maxLines ?? verifyConfig?.maxLines ?? 80;
+  const effectiveTimeoutMs = options.timeoutMs ?? verifyConfig?.timeoutMs;
+  const res = runSubprocess(cmd, args, { cwd: absCwd, timeoutMs: effectiveTimeoutMs });
 
   if (res.spawnError) {
     return {
@@ -100,7 +104,7 @@ export function runTraceFail(options: {
   const { rawLinesCount, summaryLines } = compressCommandOutput(
     combined,
     res.exitCode,
-    options.maxLines ?? 80
+    effectiveMaxLines
   );
 
   return {

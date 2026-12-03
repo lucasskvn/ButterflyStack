@@ -3,6 +3,7 @@ name: researcher
 description: >-
   Read-only codebase and git-history explorer for tracing call paths, identifying conventions, and gathering grounded evidence before planning or editing.
 mode: read-only
+modelTier: fast
 ---
 
 # Researcher Agent

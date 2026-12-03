@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { loadProjectConfig, normalizeWorktreeBranchPrefix } from "../config.ts";
 import { pathsEqual, resolveRealpath } from "../fs-link.ts";
 import { runSubprocess } from "./exec.ts";
 
@@ -49,6 +50,25 @@ function resolveGitRepoRoot(cwd: string): string | null {
 
 function defaultWorktreeBase(repoRoot: string): string {
   return path.join(path.dirname(repoRoot), ".butterfly-worktrees", path.basename(repoRoot));
+}
+
+function resolveWorktreeConfig(
+  repoRoot: string,
+  explicitDestRoot?: string
+): { branchPrefix: string; destBase: string } {
+  const worktreeCfg = loadProjectConfig(repoRoot).worktree;
+  const branchPrefix = normalizeWorktreeBranchPrefix(worktreeCfg?.branchPrefix) ?? "bstack/";
+  let destBase: string;
+  if (explicitDestRoot) {
+    destBase = resolveRealpath(explicitDestRoot);
+  } else if (worktreeCfg?.baseDir) {
+    const rawBase = worktreeCfg.baseDir;
+    const candidate = path.isAbsolute(rawBase) ? rawBase : path.resolve(repoRoot, rawBase);
+    destBase = resolveRealpath(candidate);
+  } else {
+    destBase = defaultWorktreeBase(repoRoot);
+  }
+  return { branchPrefix, destBase };
 }
 
 function parsePorcelainWorktrees(stdout: string): WorktreeEntry[] {
@@ -133,14 +153,14 @@ export function createWorktree(options: {
   base?: string;
   destRoot?: string;
 }): WorktreeActionResult {
-  const branch = `bstack/${options.name}`;
+  const defaultBranch = `bstack/${options.name}`;
   try {
     assertValidWorktreeName(options.name);
   } catch (err) {
     return {
       action: "create",
       name: options.name,
-      branch,
+      branch: defaultBranch,
       path: "",
       ok: false,
       detail: "Validation failed",
@@ -153,13 +173,16 @@ export function createWorktree(options: {
     return {
       action: "create",
       name: options.name,
-      branch,
+      branch: defaultBranch,
       path: "",
       ok: false,
       detail: "Not a git repository",
       error: "Not inside a git repository.",
     };
   }
+
+  const resolvedConfig = resolveWorktreeConfig(repoRoot, options.destRoot);
+  const branch = `${resolvedConfig.branchPrefix}${options.name}`;
 
   const hasHead = runSubprocess("git", ["rev-parse", "--verify", "HEAD"], { cwd: repoRoot });
   if (hasHead.exitCode !== 0) {
@@ -174,9 +197,7 @@ export function createWorktree(options: {
     };
   }
 
-  const destBase = options.destRoot
-    ? resolveRealpath(options.destRoot)
-    : defaultWorktreeBase(repoRoot);
+  const destBase = resolvedConfig.destBase;
   const worktreePath = path.join(destBase, options.name);
 
   if (fs.existsSync(worktreePath)) {
@@ -226,14 +247,14 @@ export function cleanWorktree(options: {
   name: string;
   destRoot?: string;
 }): WorktreeActionResult {
-  const branch = `bstack/${options.name}`;
+  const defaultBranch = `bstack/${options.name}`;
   try {
     assertValidWorktreeName(options.name);
   } catch (err) {
     return {
       action: "clean",
       name: options.name,
-      branch,
+      branch: defaultBranch,
       path: "",
       ok: false,
       detail: "Validation failed",
@@ -246,7 +267,7 @@ export function cleanWorktree(options: {
     return {
       action: "clean",
       name: options.name,
-      branch,
+      branch: defaultBranch,
       path: "",
       ok: false,
       detail: "List failed",
@@ -254,10 +275,9 @@ export function cleanWorktree(options: {
     };
   }
 
-  const expectedPath = path.join(
-    options.destRoot ? resolveRealpath(options.destRoot) : defaultWorktreeBase(listed.repoRoot),
-    options.name
-  );
+  const resolvedConfig = resolveWorktreeConfig(listed.repoRoot, options.destRoot);
+  const branch = `${resolvedConfig.branchPrefix}${options.name}`;
+  const expectedPath = path.join(resolvedConfig.destBase, options.name);
   const match = listed.worktrees.find(
     (wt) => pathsEqual(wt.path, expectedPath) || wt.branch === branch
   );

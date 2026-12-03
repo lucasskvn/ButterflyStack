@@ -99,7 +99,7 @@ bun packages/cli/src/index.ts install --target antigravity,claude,cursor --scope
 | `--mode <mode>` | `link` | Symlink/junction (`link`) or standalone managed copy (`copy`) |
 | `--profile <profile>` | `core` | Content profile (`core` or `full`) |
 | `--dest <path>` | `cwd` / `$HOME` | Override destination root directory |
-| `--with-hooks` | `false` | Wire `careful-shell`, `secret-shield`, `loop-breaker`, and `freeze-scope` (`antigravity`, `claude`, `cursor`) |
+| `--with-hooks` | `false` | Wire `careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`, and `model-router` (`antigravity`, `claude`, `cursor`) |
 | `--with-mcp` | `false` | Wire `butterfly-stack` MCP stdio server (`antigravity`, `claude`, `cursor`, `gemini`) |
 | `--fix` | `false` | Used with `doctor`: automatically refreshes drifted copies or repairs missing hooks/MCP entries |
 | `--dry-run` | `false` | Preview planned actions without writing files |

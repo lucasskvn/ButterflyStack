@@ -1,10 +1,24 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  DEFAULT_LOOP_BREAKER_CONFIG,
+  loadProjectConfig,
+  resolveConfiguredAgentModel,
+} from "../config.ts";
+import type { CarefulShellConfig, LoopBreakerConfig } from "../config.ts";
+import { findRepoRoot, loadManifest } from "../manifest.ts";
 import { findSecretRuleMatch } from "../tools/secrets.ts";
 import { getScope, isPathAllowedByScope } from "../tools/scope.ts";
+import type { AgentModelTier } from "../types.ts";
 
-export type HookName = "careful-shell" | "secret-shield" | "loop-breaker" | "freeze-scope";
+export type HookName =
+  | "careful-shell"
+  | "secret-shield"
+  | "loop-breaker"
+  | "freeze-scope"
+  | "model-router";
 
 export type HookAdapterId = "antigravity" | "claude" | "cursor" | "gemini" | "generic";
 
@@ -18,6 +32,8 @@ export interface CanonicalHookInput {
   toolName: string;
   commandLine: string;
   targetPath: string;
+  subagentType: string;
+  requestedModel: string;
   textContent: string;
   hadError: boolean;
 }
@@ -28,6 +44,7 @@ export interface CanonicalHookDecision {
   rule: string;
   reason: string;
   eventName: string;
+  overwrite?: Record<string, unknown>;
 }
 
 interface LoopEntry {
@@ -85,7 +102,11 @@ export function normalizeHookInput(
   const sessionId =
     firstNonEmptyString(root, ["conversationId", "session_id", "conversation_id"]) || "default";
 
-  const cwd = firstNonEmptyString(root, ["cwd"]) || process.cwd();
+  const workspacePaths = Array.isArray(root["workspacePaths"]) ? root["workspacePaths"] : [];
+  const firstWorkspace =
+    workspacePaths.find((item): item is string => typeof item === "string" && item.trim().length > 0) ??
+    "";
+  const cwd = firstNonEmptyString(root, ["cwd"]) || firstWorkspace || process.cwd();
 
   const toolName =
     firstNonEmptyString(toolCall, ["name"]) ||
@@ -99,6 +120,13 @@ export function normalizeHookInput(
     "file_path",
     "path",
   ]);
+  const subagentType = firstNonEmptyString(mergedArgs, [
+    "TypeName",
+    "subagent_type",
+    "agent",
+    "name",
+  ]);
+  const requestedModel = firstNonEmptyString(mergedArgs, ["Model", "model"]);
 
   const toolResponse = asRecord(root["tool_response"]);
   const hadError =
@@ -125,6 +153,8 @@ export function normalizeHookInput(
     toolName,
     commandLine,
     targetPath,
+    subagentType,
+    requestedModel,
     textContent: textParts.join("\n"),
     hadError,
   };
@@ -196,7 +226,10 @@ const ASK_SHELL_RULES: ReadonlyArray<{ id: string; regex: RegExp; reason: string
   },
 ];
 
-function evaluateCarefulShell(input: CanonicalHookInput): CanonicalHookDecision {
+function evaluateCarefulShell(
+  input: CanonicalHookInput,
+  carefulConfig?: CarefulShellConfig
+): CanonicalHookDecision {
   const cmd = input.commandLine.trim();
   if (!cmd) {
     return {
@@ -220,6 +253,22 @@ function evaluateCarefulShell(input: CanonicalHookInput): CanonicalHookDecision 
     }
   }
 
+  for (const pattern of carefulConfig?.extraDenyPatterns ?? []) {
+    try {
+      const re = new RegExp(pattern, "i");
+      if (re.test(cmd)) {
+        return {
+          hook: "careful-shell",
+          decision: "deny",
+          rule: "CUSTOM_DENY_SHELL_PATTERN",
+          reason: `Blocked by .butterfly/config.json carefulShell rule: ${pattern}`,
+          eventName: input.eventName,
+        };
+      }
+    } catch {
+    }
+  }
+
   for (const rule of ASK_SHELL_RULES) {
     if (rule.regex.test(cmd)) {
       return {
@@ -229,6 +278,22 @@ function evaluateCarefulShell(input: CanonicalHookInput): CanonicalHookDecision 
         reason: rule.reason,
         eventName: input.eventName,
       };
+    }
+  }
+
+  for (const pattern of carefulConfig?.extraAskPatterns ?? []) {
+    try {
+      const re = new RegExp(pattern, "i");
+      if (re.test(cmd)) {
+        return {
+          hook: "careful-shell",
+          decision: "ask",
+          rule: "CUSTOM_ASK_SHELL_PATTERN",
+          reason: `Confirmation requested by .butterfly/config.json carefulShell rule: ${pattern}`,
+          eventName: input.eventName,
+        };
+      }
+    } catch {
     }
   }
 
@@ -307,8 +372,18 @@ function saveLoopState(stateFile: string, state: LoopStateMap): void {
 
 function evaluateLoopBreaker(
   input: CanonicalHookInput,
-  stateFile: string
+  stateFile: string,
+  loopConfig?: LoopBreakerConfig
 ): CanonicalHookDecision {
+  const historyWindow = loopConfig?.historyWindow ?? DEFAULT_LOOP_BREAKER_CONFIG.historyWindow;
+  const attackPremiseAt =
+    loopConfig?.attackPremiseAt ?? DEFAULT_LOOP_BREAKER_CONFIG.attackPremiseAt;
+  const circuitBreakerAt = Math.max(
+    attackPremiseAt + 1,
+    loopConfig?.circuitBreakerAt ?? DEFAULT_LOOP_BREAKER_CONFIG.circuitBreakerAt
+  );
+  const editChurnAt = loopConfig?.editChurnAt ?? DEFAULT_LOOP_BREAKER_CONFIG.editChurnAt;
+
   const state = loadLoopState(stateFile);
   const existingSession = state[input.sessionId] ?? { history: [] };
 
@@ -346,7 +421,7 @@ function evaluateLoopBreaker(
     isEdit,
     targetPath: input.targetPath,
   });
-  const trimmed = history.slice(-10);
+  const trimmed = history.slice(-historyWindow);
 
   let failStreak = 0;
   for (let i = trimmed.length - 1; i >= 0; i--) {
@@ -354,7 +429,7 @@ function evaluateLoopBreaker(
     if (!entry || !entry.hadError || entry.fingerprint !== fingerprint) break;
     failStreak++;
   }
-  if (failStreak >= 3) {
+  if (failStreak >= circuitBreakerAt) {
     const reason = `Circuit breaker triggered (${failStreak} consecutive identical failures on '${subject}'). Stop immediately, revert failed probes, report root cause and attempts, and ask the user for direction ([circuit-breaker]).`;
     state[input.sessionId] = {
       history: trimmed,
@@ -369,8 +444,8 @@ function evaluateLoopBreaker(
       eventName: input.eventName,
     };
   }
-  if (failStreak === 2) {
-    const reason = `2 consecutive identical failures on '${subject}'. Attack the premise: list the shared unverified assumption behind attempts 1-2 and run a direct falsification check before attempt 3 ([circuit-breaker]).`;
+  if (failStreak >= attackPremiseAt) {
+    const reason = `${failStreak} consecutive identical failures on '${subject}'. Attack the premise: list the shared unverified assumption behind attempts 1-${failStreak} and run a direct falsification check before attempting again ([circuit-breaker]).`;
     state[input.sessionId] = {
       history: trimmed,
       pendingWarning: { rule: "ATTACK_THE_PREMISE", reason },
@@ -392,7 +467,7 @@ function evaluateLoopBreaker(
       if (!entry || !entry.isEdit || entry.targetPath !== input.targetPath) break;
       editStreak++;
     }
-    if (editStreak >= 5) {
+    if (editStreak >= editChurnAt) {
       const reason = `Loop detected (${editStreak} consecutive edits to '${input.targetPath}' with no verification run). Pause and verify behavior before editing again.`;
       state[input.sessionId] = {
         history: trimmed,
@@ -445,6 +520,7 @@ export function formatHookOutput(
     return {
       decision: result.decision === "warn" ? "ask" : result.decision,
       reason: result.reason,
+      ...(result.overwrite ? { overwrite: result.overwrite } : {}),
     };
   }
 
@@ -468,6 +544,7 @@ export function formatHookOutput(
     hook: result.hook,
     rule: result.rule,
     reason: result.reason,
+    ...(result.overwrite ? { overwrite: result.overwrite } : {}),
   };
 }
 
@@ -515,6 +592,89 @@ function evaluateFreezeScope(
   };
 }
 
+let cachedManifestTiers: Record<string, AgentModelTier> | null = null;
+
+function getManifestAgentDefaultTier(agentName: string): AgentModelTier | undefined {
+  if (!cachedManifestTiers) {
+    cachedManifestTiers = {};
+    try {
+      const repoRoot = findRepoRoot(path.dirname(fileURLToPath(import.meta.url)));
+      const manifest = loadManifest(repoRoot);
+      for (const agent of manifest.agents) {
+        if (agent.modelTier) {
+          cachedManifestTiers[agent.name] = agent.modelTier;
+        }
+      }
+    } catch {
+      cachedManifestTiers = {};
+    }
+  }
+  return cachedManifestTiers[agentName];
+}
+
+function evaluateModelRouter(input: CanonicalHookInput): CanonicalHookDecision {
+  if (!/^(?:invoke_subagent|agent|task)$/i.test(input.toolName) || !input.subagentType) {
+    return {
+      hook: "model-router",
+      decision: "allow",
+      rule: "NOT_SUBAGENT_CALL",
+      reason: "Tool call is not a subagent invocation.",
+      eventName: input.eventName,
+    };
+  }
+
+  const config = loadProjectConfig(input.cwd);
+  if (!config.agents) {
+    return {
+      hook: "model-router",
+      decision: "allow",
+      rule: "NO_PROJECT_AGENT_CONFIG",
+      reason: "No project agent model configuration found in .butterfly/config.json.",
+      eventName: input.eventName,
+    };
+  }
+
+  const target = input.adapter === "claude" ? "claude" : "antigravity";
+  const resolved = resolveConfiguredAgentModel({
+    agentName: input.subagentType,
+    target,
+    defaultTier: getManifestAgentDefaultTier(input.subagentType),
+    config,
+    requireConfigured: true,
+  });
+  if (!resolved) {
+    return {
+      hook: "model-router",
+      decision: "allow",
+      rule: "UNCONFIGURED_SUBAGENT",
+      reason: `No project model override configured for subagent '${input.subagentType}'.`,
+      eventName: input.eventName,
+    };
+  }
+
+  if (
+    input.requestedModel === resolved.model ||
+    (resolved.model === "inherit" && input.requestedModel.length === 0)
+  ) {
+    return {
+      hook: "model-router",
+      decision: "allow",
+      rule: "MODEL_ALREADY_MATCHES",
+      reason: `Subagent '${input.subagentType}' already uses configured model '${resolved.model}'.`,
+      eventName: input.eventName,
+    };
+  }
+
+  return {
+    hook: "model-router",
+    decision: "allow",
+    rule: "PROJECT_MODEL_ROUTED",
+    reason: `Applied .butterfly/config.json model '${resolved.model}' (tier '${resolved.tier}') for subagent '${input.subagentType}'.`,
+    eventName: input.eventName,
+    overwrite: target === "antigravity" ? { Model: resolved.model } : undefined,
+  };
+}
+
 export function evaluateHook(options: {
   hookName: HookName;
   adapter: HookAdapterId;
@@ -525,20 +685,41 @@ export function evaluateHook(options: {
   const input = normalizeHookInput(options.rawPayload, options.adapter);
   const stateFile =
     options.stateFile ?? path.join(os.tmpdir(), "bstack-loop-breaker.json");
+  const hooksConfig = loadProjectConfig(input.cwd).hooks;
+
+  if (
+    options.hookName !== "secret-shield" &&
+    hooksConfig?.enabled?.[options.hookName] === false
+  ) {
+    const decision: CanonicalHookDecision = {
+      hook: options.hookName,
+      decision: "allow",
+      rule: "HOOK_DISABLED_BY_CONFIG",
+      reason: `Hook '${options.hookName}' is disabled in .butterfly/config.json.`,
+      eventName: input.eventName,
+    };
+    return {
+      decision,
+      output: formatHookOutput(decision, options.adapter),
+    };
+  }
 
   let decision: CanonicalHookDecision;
   switch (options.hookName) {
     case "careful-shell":
-      decision = evaluateCarefulShell(input);
+      decision = evaluateCarefulShell(input, hooksConfig?.carefulShell);
       break;
     case "secret-shield":
       decision = evaluateSecretShield(input);
       break;
     case "loop-breaker":
-      decision = evaluateLoopBreaker(input, stateFile);
+      decision = evaluateLoopBreaker(input, stateFile, hooksConfig?.loopBreaker);
       break;
     case "freeze-scope":
       decision = evaluateFreezeScope(input, options.scopeStateFile);
+      break;
+    case "model-router":
+      decision = evaluateModelRouter(input);
       break;
   }
 

@@ -2,7 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { evaluateHook, setScope } from "../../packages/core/src/index.ts";
+import { evaluateHook, initWorkspace, setScope } from "../../packages/core/src/index.ts";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const tempFiles: string[] = [];
 
@@ -292,5 +295,241 @@ describe("guardrail hook engine", () => {
       scopeStateFile: scopeFile,
     });
     expect(outsideRead.decision.decision).toBe("allow");
+  });
+
+  test("model-router applies per-project .butterfly/config.json subagent models and leaves unrelated subagents untouched", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bstack-model-hook-"));
+    tempFiles.push(dir);
+    expect(initWorkspace({ cwd: dir, repoRoot: REPO_ROOT }).ok).toBe(true);
+
+    const configPath = path.join(dir, ".butterfly", "config.json");
+    const cfg = JSON.parse(fs.readFileSync(configPath, "utf8")) as {
+      agents: {
+        modelTiers: Record<string, string>;
+        models: { antigravity: Record<string, string> };
+      };
+    };
+    cfg.agents.modelTiers["researcher"] = "reasoning";
+    cfg.agents.models.antigravity["fast"] = "flash_lite";
+    cfg.agents.models.antigravity["architect"] = "invalid-model-name";
+    fs.writeFileSync(configPath, `${JSON.stringify(cfg, null, 2)}\n`, "utf8");
+
+    const routedResearcher = evaluateHook({
+      hookName: "model-router",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        hookEventName: "PreToolUse",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "researcher", Model: "flash" },
+        },
+      },
+    });
+    expect(routedResearcher.decision.decision).toBe("allow");
+    expect(routedResearcher.decision.rule).toBe("PROJECT_MODEL_ROUTED");
+    expect(routedResearcher.output).toEqual({
+      decision: "allow",
+      reason: routedResearcher.decision.reason,
+      overwrite: { Model: "pro" },
+    });
+
+    const routedVerifier = evaluateHook({
+      hookName: "model-router",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        hookEventName: "PreToolUse",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "verifier", Model: "flash" },
+        },
+      },
+    });
+    expect(routedVerifier.output["overwrite"]).toEqual({ Model: "flash_lite" });
+
+    const matchedVerifier = evaluateHook({
+      hookName: "model-router",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        hookEventName: "PreToolUse",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "verifier", Model: "flash_lite" },
+        },
+      },
+    });
+    expect(matchedVerifier.decision.rule).toBe("MODEL_ALREADY_MATCHES");
+    expect(matchedVerifier.output["overwrite"]).toBeUndefined();
+
+    const browserSubagent = evaluateHook({
+      hookName: "model-router",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        hookEventName: "PreToolUse",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "browser", Model: "flash" },
+        },
+      },
+    });
+    expect(browserSubagent.decision.rule).toBe("UNCONFIGURED_SUBAGENT");
+    expect(browserSubagent.output["overwrite"]).toBeUndefined();
+
+    const invalidFallbackArchitect = evaluateHook({
+      hookName: "model-router",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        hookEventName: "PreToolUse",
+        toolCall: {
+          name: "invoke_subagent",
+          args: { TypeName: "architect", Model: "flash" },
+        },
+      },
+    });
+    expect(invalidFallbackArchitect.output["overwrite"]).toEqual({ Model: "pro" });
+  });
+
+  test("hooks section in .butterfly/config.json customizes careful-shell, loop-breaker thresholds, and enablement", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bstack-hooks-cfg-"));
+    tempFiles.push(dir);
+    fs.mkdirSync(path.join(dir, ".butterfly"), { recursive: true });
+    const cfgPath = path.join(dir, ".butterfly", "config.json");
+
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify(
+        {
+          hooks: {
+            enabled: {
+              "careful-shell": true,
+              "secret-shield": false,
+            },
+            carefulShell: {
+              extraAskPatterns: ["^npm publish"],
+              extraDenyPatterns: ["terraform destroy"],
+            },
+            loopBreaker: {
+              attackPremiseAt: 1,
+              circuitBreakerAt: 2,
+              editChurnAt: 2,
+              historyWindow: 5,
+            },
+          },
+        },
+        null,
+        2
+      ),
+      "utf8"
+    );
+
+    const askRes = evaluateHook({
+      hookName: "careful-shell",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "run_command", args: { CommandLine: "npm publish --tag latest" } },
+      },
+    });
+    expect(askRes.decision.decision).toBe("ask");
+    expect(askRes.decision.rule).toBe("CUSTOM_ASK_SHELL_PATTERN");
+
+    const denyRes = evaluateHook({
+      hookName: "careful-shell",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "run_command", args: { CommandLine: "terraform destroy -auto-approve" } },
+      },
+    });
+    expect(denyRes.decision.decision).toBe("deny");
+    expect(denyRes.decision.rule).toBe("CUSTOM_DENY_SHELL_PATTERN");
+
+    const fakeToken = `ghp_${"b".repeat(36)}`;
+    const secretStillBlocked = evaluateHook({
+      hookName: "secret-shield",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: {
+          name: "run_command",
+          args: { CommandLine: `echo ${fakeToken}` },
+        },
+      },
+    });
+    expect(secretStillBlocked.decision.decision).toBe("deny");
+
+    const stateFile = path.join(dir, "loop.json");
+    const firstFail = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      stateFile,
+      rawPayload: {
+        cwd: dir,
+        conversationId: "cfg-loop",
+        hookEventName: "PostToolUse",
+        toolCall: { name: "run_command", args: { CommandLine: "bun test" } },
+        error: "failed",
+      },
+    });
+    expect(firstFail.decision.rule).toBe("ATTACK_THE_PREMISE");
+
+    const secondFail = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      stateFile,
+      rawPayload: {
+        cwd: dir,
+        conversationId: "cfg-loop",
+        hookEventName: "PostToolUse",
+        toolCall: { name: "run_command", args: { CommandLine: "bun test" } },
+        error: "failed",
+      },
+    });
+    expect(secondFail.decision.rule).toBe("CIRCUIT_BREAKER_LOOP");
+
+    const edit1 = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      stateFile,
+      rawPayload: {
+        cwd: dir,
+        conversationId: "cfg-edit",
+        hookEventName: "PostToolUse",
+        toolCall: { name: "edit_file", args: { TargetFile: "src/app.ts" } },
+      },
+    });
+    expect(edit1.decision.rule).toBe("NO_LOOP");
+    const edit2 = evaluateHook({
+      hookName: "loop-breaker",
+      adapter: "antigravity",
+      stateFile,
+      rawPayload: {
+        cwd: dir,
+        conversationId: "cfg-edit",
+        hookEventName: "PostToolUse",
+        toolCall: { name: "edit_file", args: { TargetFile: "src/app.ts" } },
+      },
+    });
+    expect(edit2.decision.rule).toBe("CONSECUTIVE_EDIT_CHURN");
+
+    fs.writeFileSync(
+      cfgPath,
+      JSON.stringify({ hooks: { enabled: { "careful-shell": false } } }, null, 2),
+      "utf8"
+    );
+    const disabledShell = evaluateHook({
+      hookName: "careful-shell",
+      adapter: "antigravity",
+      rawPayload: {
+        cwd: dir,
+        toolCall: { name: "run_command", args: { CommandLine: "rm -rf /" } },
+      },
+    });
+    expect(disabledShell.decision.decision).toBe("allow");
+    expect(disabledShell.decision.rule).toBe("HOOK_DISABLED_BY_CONFIG");
   });
 });

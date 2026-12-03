@@ -120,22 +120,26 @@
     {
       "name": "researcher",
       "path": "agents/researcher.md",
-      "profiles": ["core", "full"]
+      "profiles": ["core", "full"],
+      "modelTier": "fast"
     },
     {
       "name": "reviewer",
       "path": "agents/reviewer.md",
-      "profiles": ["core", "full"]
+      "profiles": ["core", "full"],
+      "modelTier": "reasoning"
     },
     {
       "name": "verifier",
       "path": "agents/verifier.md",
-      "profiles": ["core", "full"]
+      "profiles": ["core", "full"],
+      "modelTier": "fast"
     },
     {
       "name": "architect",
       "path": "agents/architect.md",
-      "profiles": ["core", "full"]
+      "profiles": ["core", "full"],
+      "modelTier": "reasoning"
     }
   ],
   "hooksFile": "hooks/definitions.json"

@@ -30,7 +30,7 @@ Invoke **`butterfly`** at the start of any non-trivial task to classify the work
 
 ## Working With Specialist Subagents
 
-Delegate focused tasks to the 4 built-in personas under `agents/`:
+Delegate focused tasks to the 4 built-in personas under `agents/` (and customize their per-project models inside `.butterfly/config.json` created by `bstack init`):
 
 - **`researcher`** — Read-only call-path tracing, convention lookup, and grounded evidence gathering.
 - **`architect`** — Compares 2–3 concrete module shapes, interface contracts, and failure modes before coding.
@@ -42,8 +42,11 @@ Delegate focused tasks to the 4 built-in personas under `agents/`:
 All CLI commands run via `bun packages/cli/src/index.ts <cmd>` (or `node packages/cli/src/index.ts <cmd>`). Add `--json` to any command for structured agent consumption.
 
 ```bash
-# Bootstrap AGENTS.md, PROGRESS.md, and .butterfly/config.json in a project
+# Bootstrap AGENTS.md, PROGRESS.md, and unified .butterfly/config.json in a project
 bun packages/cli/src/index.ts init --cwd /path/to/your-repo
+
+# Inspect effective resolved .butterfly/config.json settings for a project
+bun packages/cli/src/index.ts config --cwd /path/to/your-repo
 
 # Refresh any drifted copies or missing hooks/MCP configs
 bun packages/cli/src/index.ts doctor --target antigravity --scope global --with-hooks --with-mcp --fix

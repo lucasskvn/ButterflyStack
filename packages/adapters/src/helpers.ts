@@ -1,25 +1,40 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  VALID_AGENT_MODEL_TIERS,
   hasManagedBlock,
   inspectManagedDirectory,
-  inspectManagedFile,
   installDirectory,
-  installFile,
+  isPathInside,
+  loadProjectConfig,
+  parseFrontmatter,
   removeManagedBlock,
+  resolveConfiguredAgentModel,
+  safeRemoveLink,
   uninstallManagedDirectory,
   uninstallManagedFile,
   upsertManagedBlock,
 } from "../../core/src/index.ts";
 import type {
   AgentManifestEntry,
+  AgentModelTier,
   ButterflyManifest,
+  ButterflyProjectConfig,
   DoctorCheck,
   InstallAction,
   InstallMode,
   InstallProfile,
   SkillManifestEntry,
 } from "../../core/src/index.ts";
+
+export type AgentCompileTarget = "antigravity" | "claude";
+
+export interface AgentCompileOptions {
+  target?: AgentCompileTarget;
+  configRoot?: string;
+}
+
+const VALID_TIER_SET = new Set<string>(VALID_AGENT_MODEL_TIERS);
 
 export const MANAGED_FILE_MARKER = "<!-- butterfly-stack:managed -->";
 
@@ -229,22 +244,289 @@ export function inspectSkillsInDir(
   );
 }
 
+function normalizeTier(value: unknown): AgentModelTier | undefined {
+  if (typeof value !== "string") return undefined;
+  const candidate = value.trim().toLowerCase();
+  return VALID_TIER_SET.has(candidate) ? (candidate as AgentModelTier) : undefined;
+}
+
+export function resolveAgentModelTier(
+  agent: AgentManifestEntry,
+  frontmatterData: Record<string, unknown>,
+  config?: ButterflyProjectConfig
+): AgentModelTier {
+  return (
+    normalizeTier(config?.agents?.modelTiers?.[agent.name]) ??
+    normalizeTier(frontmatterData["modelTier"]) ??
+    normalizeTier(agent.modelTier) ??
+    "balanced"
+  );
+}
+
+export function renderCompiledAgentMarkdown(
+  repoRoot: string,
+  agent: AgentManifestEntry,
+  target: AgentCompileTarget,
+  config?: ButterflyProjectConfig
+): string {
+  const absSrc = path.resolve(repoRoot, agent.path);
+  const raw = fs.readFileSync(absSrc, "utf8").replace(/\r\n/g, "\n");
+  const parsed = parseFrontmatter(raw);
+  const name =
+    typeof parsed.data["name"] === "string" && parsed.data["name"].trim().length > 0
+      ? parsed.data["name"].trim()
+      : agent.name;
+  const description =
+    typeof parsed.data["description"] === "string" ? parsed.data["description"].trim() : "";
+  const mode = typeof parsed.data["mode"] === "string" ? parsed.data["mode"].trim() : undefined;
+  const defaultTier =
+    normalizeTier(parsed.data["modelTier"]) ?? normalizeTier(agent.modelTier) ?? "balanced";
+  const resolved = resolveConfiguredAgentModel({
+    agentName: agent.name,
+    target,
+    defaultTier,
+    config,
+  })!;
+  const body = (parsed.hasFrontmatter ? parsed.body : raw).trim();
+
+  let frontmatterLines: string[];
+  if (target === "antigravity") {
+    const modelHint = resolved.model !== "inherit" ? resolved.model : undefined;
+    const effectiveDescription = modelHint
+      ? description.length > 0
+        ? `${description} Pass Model "${modelHint}" when invoking unless the user asks for another model.`
+        : `Pass Model "${modelHint}" when invoking unless the user asks for another model.`
+      : description;
+
+    frontmatterLines = [
+      "---",
+      `name: ${name}`,
+      `description: ${JSON.stringify(effectiveDescription)}`,
+      "subagent: true",
+      "mainAgent: false",
+      ...(mode === "verification" ? ["tools: [read_file, run_command, manage_task]"] : []),
+      "---",
+    ];
+  } else {
+    frontmatterLines = [
+      "---",
+      `name: ${name}`,
+      `description: ${JSON.stringify(description)}`,
+      `model: ${resolved.model}`,
+      "---",
+    ];
+  }
+
+  const bodySection = body.length > 0 ? `${body}\n\n` : "";
+  return `${frontmatterLines.join("\n")}\n\n${bodySection}${MANAGED_FILE_MARKER}\n`;
+}
+
+function safeLstat(targetPath: string): fs.Stats | null {
+  try {
+    return fs.lstatSync(targetPath);
+  } catch {
+    return null;
+  }
+}
+
+function readLinkResolvedTarget(linkPath: string): string {
+  const rawTarget = fs.readlinkSync(linkPath);
+  const cleaned = rawTarget.startsWith("\\\\?\\") ? rawTarget.slice(4) : rawTarget;
+  return path.resolve(path.dirname(linkPath), cleaned);
+}
+
+function installCompiledAgentFile(
+  absSrc: string,
+  absDest: string,
+  expectedContent: string,
+  repoRoot: string,
+  dryRun: boolean
+): InstallAction {
+  const stat = safeLstat(absDest);
+
+  if (stat?.isSymbolicLink()) {
+    const existingTarget = readLinkResolvedTarget(absDest);
+    if (!isPathInside(existingTarget, repoRoot)) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "conflict",
+        detail: `Existing symlink points to ${existingTarget} outside ButterflyStack; skipped to avoid overwrite`,
+      };
+    }
+    if (dryRun) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "planned",
+        detail: `Would replace agent symlink with compiled copy from ${absSrc}`,
+      };
+    }
+    safeRemoveLink(absDest);
+    fs.writeFileSync(absDest, expectedContent, "utf8");
+    return {
+      kind: "agent",
+      target: absDest,
+      status: "updated",
+      detail: `Compiled role-routed copy from ${absSrc}`,
+    };
+  }
+
+  if (stat) {
+    if (!stat.isFile()) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "conflict",
+        detail: "Existing non-file path preserved; skipped overwrite",
+      };
+    }
+    const existing = fs.readFileSync(absDest, "utf8").replace(/\r\n/g, "\n");
+    if (!existing.includes(MANAGED_FILE_MARKER)) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "conflict",
+        detail: "Existing unmanaged file preserved; skipped overwrite",
+      };
+    }
+    if (existing === expectedContent) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "unchanged",
+        detail: "Compiled agent copy already up to date",
+      };
+    }
+    if (dryRun) {
+      return {
+        kind: "agent",
+        target: absDest,
+        status: "planned",
+        detail: `Would update compiled agent copy from ${absSrc}`,
+      };
+    }
+    fs.writeFileSync(absDest, expectedContent, "utf8");
+    return {
+      kind: "agent",
+      target: absDest,
+      status: "updated",
+      detail: `Compiled role-routed copy from ${absSrc}`,
+    };
+  }
+
+  if (dryRun) {
+    return {
+      kind: "agent",
+      target: absDest,
+      status: "planned",
+      detail: `Would install compiled agent copy from ${absSrc}`,
+    };
+  }
+
+  fs.mkdirSync(path.dirname(absDest), { recursive: true });
+  fs.writeFileSync(absDest, expectedContent, "utf8");
+  return {
+    kind: "agent",
+    target: absDest,
+    status: "created",
+    detail: `Compiled role-routed copy from ${absSrc}`,
+  };
+}
+
+function inspectCompiledAgentFile(
+  name: string,
+  absDest: string,
+  expectedContent: string,
+  repoRoot: string
+): DoctorCheck {
+  const stat = safeLstat(absDest);
+
+  if (!stat) {
+    return {
+      name,
+      target: absDest,
+      status: "fail",
+      detail: "Missing",
+    };
+  }
+
+  if (stat.isSymbolicLink()) {
+    const existingTarget = readLinkResolvedTarget(absDest);
+    if (!fs.existsSync(absDest)) {
+      return {
+        name,
+        target: absDest,
+        status: "fail",
+        detail: `Broken file link -> ${existingTarget}`,
+      };
+    }
+    if (!isPathInside(existingTarget, repoRoot)) {
+      return {
+        name,
+        target: absDest,
+        status: "warn",
+        detail: "Unmanaged symlink exists at target",
+      };
+    }
+    return {
+      name,
+      target: absDest,
+      status: "warn",
+      detail: "Managed agent symlink should be compiled; run 'bstack doctor --fix' to refresh",
+    };
+  }
+
+  if (stat.isFile()) {
+    const content = fs.readFileSync(absDest, "utf8").replace(/\r\n/g, "\n");
+    if (!content.includes(MANAGED_FILE_MARKER)) {
+      return {
+        name,
+        target: absDest,
+        status: "warn",
+        detail: "Unmanaged file exists at target",
+      };
+    }
+    if (content !== expectedContent) {
+      return {
+        name,
+        target: absDest,
+        status: "warn",
+        detail: "Compiled agent copy is out of date; run 'bstack doctor --fix' to refresh",
+      };
+    }
+    return {
+      name,
+      target: absDest,
+      status: "ok",
+      detail: "Compiled agent copy up to date",
+    };
+  }
+
+  return {
+    name,
+    target: absDest,
+    status: "warn",
+    detail: "Unexpected filesystem entry at target",
+  };
+}
+
 export function installAgentsToDir(
   repoRoot: string,
   agents: AgentManifestEntry[],
   destAgentsDir: string,
-  mode: InstallMode,
-  dryRun: boolean
+  _mode: InstallMode,
+  dryRun: boolean,
+  options?: AgentCompileOptions
 ): InstallAction[] {
-  return agents.map((agent) =>
-    installFile(path.join(repoRoot, agent.path), path.join(destAgentsDir, `${agent.name}.md`), {
-      kind: "agent",
-      mode,
-      dryRun,
-      sourceRoot: repoRoot,
-      managedMarkerSuffix: MANAGED_FILE_MARKER,
-    })
-  );
+  const target = options?.target ?? "claude";
+  const config = options?.configRoot ? loadProjectConfig(options.configRoot) : undefined;
+  return agents.map((agent) => {
+    const absSrc = path.resolve(repoRoot, agent.path);
+    const absDest = path.resolve(destAgentsDir, `${agent.name}.md`);
+    const expected = renderCompiledAgentMarkdown(repoRoot, agent, target, config);
+    return installCompiledAgentFile(absSrc, absDest, expected, repoRoot, dryRun);
+  });
 }
 
 export function uninstallAgentsFromDir(
@@ -267,15 +549,14 @@ export function uninstallAgentsFromDir(
 export function inspectAgentsInDir(
   repoRoot: string,
   agents: AgentManifestEntry[],
-  destAgentsDir: string
+  destAgentsDir: string,
+  options?: AgentCompileOptions
 ): DoctorCheck[] {
-  return agents.map((agent) =>
-    inspectManagedFile(
-      `agent:${agent.name}`,
-      path.join(destAgentsDir, `${agent.name}.md`),
-      path.join(repoRoot, agent.path),
-      repoRoot,
-      MANAGED_FILE_MARKER
-    )
-  );
+  const target = options?.target ?? "claude";
+  const config = options?.configRoot ? loadProjectConfig(options.configRoot) : undefined;
+  return agents.map((agent) => {
+    const absDest = path.resolve(destAgentsDir, `${agent.name}.md`);
+    const expected = renderCompiledAgentMarkdown(repoRoot, agent, target, config);
+    return inspectCompiledAgentFile(`agent:${agent.name}`, absDest, expected, repoRoot);
+  });
 }

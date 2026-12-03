@@ -11,6 +11,7 @@ import type {
   InstallResult,
   RepoMapResult,
   RepoStatsResult,
+  ResolvedProjectConfig,
   ScaffoldResult,
   ScopeResult,
   SlopScanResult,
@@ -37,6 +38,7 @@ export function formatUsage(): string {
     "  uninstall             Remove ButterflyStack-managed assets from target agents",
     "  doctor [--fix]        Inspect installed target health (and refresh/repair with --fix)",
     "  init [--cwd <dir>]    Bootstrap AGENTS.md, PROGRESS.md, and .butterfly/config.json",
+    "  config [--cwd <dir>]  Show effective resolved .butterfly/config.json settings",
     "  stats                 Show token & byte budget breakdown across skills and adapters",
     "  eval-triggers         Verify skill trigger accuracy and description overlap",
     "  new <skill|agent> <name> [--category <cat>] [--dry-run]",
@@ -116,7 +118,10 @@ export function formatListReport(
   lines.push("");
   lines.push("Agents:");
   for (const agent of manifest.agents) {
-    lines.push(`  - ${agent.name} (${agent.profiles.join(", ")}) -> ${agent.path}`);
+    const tierSuffix = agent.modelTier ? ` [${agent.modelTier}]` : "";
+    lines.push(
+      `  - ${agent.name} (${agent.profiles.join(", ")})${tierSuffix} -> ${agent.path}`
+    );
   }
   if (hookNames.length > 0) {
     lines.push("");
@@ -449,4 +454,29 @@ export function formatInitResult(res: InitWorkspaceResult): string {
     lines.push(`  next: ${res.recommendedGate}`);
   }
   return lines.join("\n");
+}
+
+export function formatConfigReport(resolved: ResolvedProjectConfig): string {
+  const { config } = resolved;
+  const tiers = Object.entries(config.agents.modelTiers)
+    .map(([name, tier]) => `${name}=${tier}`)
+    .join(", ");
+  const hooks = Object.entries(config.hooks.enabled)
+    .map(([name, enabled]) => `${name}:${enabled ? "on" : "off"}`)
+    .join(", ");
+  return [
+    `[OK] config (${resolved.configPath}) [${resolved.exists ? "file" : "defaults"}]`,
+    `  schemaVersion: ${config.schemaVersion}`,
+    `  agents.modelTiers: ${tiers || "(none)"}`,
+    `  agents.models.antigravity: ${JSON.stringify(config.agents.models.antigravity)}`,
+    `  agents.models.claude: ${JSON.stringify(config.agents.models.claude)}`,
+    `  hooks.enabled: ${hooks}`,
+    `  hooks.loopBreaker: attack=${config.hooks.loopBreaker.attackPremiseAt}, circuit=${config.hooks.loopBreaker.circuitBreakerAt}, editChurn=${config.hooks.loopBreaker.editChurnAt}, window=${config.hooks.loopBreaker.historyWindow}`,
+    `  slopScan: strict=${config.slopScan.strict}, ignorePaths=${config.slopScan.ignorePaths.length}, ignoreRules=${config.slopScan.ignoreRules.length}`,
+    `  verify: maxLines=${config.verify.maxLines}, timeoutMs=${config.verify.timeoutMs}, customGates=${config.verify.gates.length}`,
+    `  diffBrief: largeDiffLines=${config.diffBrief.largeDiffLines}, broadFilesCount=${config.diffBrief.broadFilesCount}, ignorePaths=${config.diffBrief.ignorePaths.length}`,
+    `  impact: ignoreDirs=${config.impact.ignoreDirs.length}, pathAliases=${Object.keys(config.impact.pathAliases).length}`,
+    `  worktree: branchPrefix=${config.worktree.branchPrefix}, baseDir=${config.worktree.baseDir || "(default)"}`,
+    `  scope.defaultPaths: ${config.scope.defaultPaths.join(", ") || "(none)"}`,
+  ].join("\n");
 }

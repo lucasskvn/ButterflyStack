@@ -3,6 +3,7 @@ name: architect
 description: >-
   Read-only system design analyst that compares 2-3 module/interface options from first principles with explicit tradeoffs, failure modes, and non-goals before coding.
 mode: read-only
+modelTier: reasoning
 ---
 
 # Architect Agent

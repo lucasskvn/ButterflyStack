@@ -316,7 +316,8 @@ export const antigravityAdapter: AgentAdapter = {
             agents,
             path.join(pluginDir, "agents"),
             ctx.mode,
-            ctx.dryRun
+            ctx.dryRun,
+            { target: "antigravity", configRoot: ctx.destBase }
           )
         );
         if (ctx.withHooks) {
@@ -556,7 +557,10 @@ export const antigravityAdapter: AgentAdapter = {
         ...inspectSkillsInDir(ctx.repoRoot, skills, path.join(pluginDir, "skills"))
       );
       checks.push(
-        ...inspectAgentsInDir(ctx.repoRoot, agents, path.join(pluginDir, "agents"))
+        ...inspectAgentsInDir(ctx.repoRoot, agents, path.join(pluginDir, "agents"), {
+          target: "antigravity",
+          configRoot: ctx.destBase,
+        })
       );
       if (ctx.withHooks) {
         checks.push(

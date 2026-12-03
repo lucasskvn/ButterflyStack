@@ -20,10 +20,20 @@ export interface SkillManifestEntry {
   profiles: InstallProfile[];
 }
 
+export type AgentModelTier = "fast" | "balanced" | "reasoning" | "inherit";
+
+export const VALID_AGENT_MODEL_TIERS: readonly AgentModelTier[] = [
+  "fast",
+  "balanced",
+  "reasoning",
+  "inherit",
+];
+
 export interface AgentManifestEntry {
   name: string;
   path: string;
   profiles: InstallProfile[];
+  modelTier?: AgentModelTier;
 }
 
 export interface HookDefinition {

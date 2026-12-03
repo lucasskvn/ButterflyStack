@@ -40,13 +40,20 @@ const SKIP_DIRS = new Set([
   ".butterfly-tmp",
 ]);
 
-function collectCodeFiles(rootDir: string): string[] {
+function collectCodeFiles(rootDir: string, extraIgnoreDirs: readonly string[] = []): string[] {
   const results: string[] = [];
+  const ignored = new Set<string>(SKIP_DIRS);
+  for (const dir of extraIgnoreDirs) {
+    const normalized = dir.trim().replace(/^\/+|\/+$/g, "");
+    if (normalized) {
+      ignored.add(normalized);
+    }
+  }
 
   function walk(currentDir: string): void {
     for (const entry of fs.readdirSync(currentDir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (SKIP_DIRS.has(entry.name)) continue;
+        if (ignored.has(entry.name)) continue;
         walk(path.join(currentDir, entry.name));
       } else if (entry.isFile()) {
         const ext = path.extname(entry.name).toLowerCase();
@@ -478,9 +485,9 @@ export function analyzeImpact(options: {
   const changedFiles = brief.files.map((f) => f.path.replace(/\\/g, "/"));
   const changedSet = new Set(changedFiles);
 
-  const allCodeFiles = collectCodeFiles(absCwd);
-  const knownFiles = new Set(allCodeFiles);
   const projectConfig = loadProjectConfig(absCwd);
+  const allCodeFiles = collectCodeFiles(absCwd, projectConfig.impact?.ignoreDirs);
+  const knownFiles = new Set(allCodeFiles);
   const tsConfig = loadTsPathConfig(absCwd, projectConfig.impact?.pathAliases);
   const goFilesByDir = new Map<string, string[]>();
   for (const rel of allCodeFiles) {

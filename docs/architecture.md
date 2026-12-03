@@ -9,12 +9,12 @@ ButterflyStack keeps one canonical source of truth in the repository and project
 - `AGENTS.md` & `PROGRESS.md` — ButterflyStack's own repository rules (managed block + repo standards) and cross-session progress state.
 - `skills/` — 15 portable `agentskills.io` `SKILL.md` skills with progressive `playbooks/` (`skills/butterfly/playbooks/`) and `references/`.
 - `agents/` — 4 specialized subagent personas (`researcher.md`, `reviewer.md`, `verifier.md`, `architect.md`).
-- `hooks/` — Canonical lifecycle hook registry (`definitions.json`: `careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`).
+- `hooks/` — Canonical lifecycle hook registry (`definitions.json`: `careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`, `model-router`).
 - `packages/core/` — Shared engine:
   - Core validation & installers: frontmatter parser, manifest loader, repository validator, managed-block editor, and link/copy filesystem helpers.
-  - `packages/core/src/config.ts` — Shared `.butterfly/config.json` loader and glob matcher.
+  - `packages/core/src/config.ts` — Shared `.butterfly/config.json` loader, glob matcher, and subagent model resolver (`resolveConfiguredAgentModel`).
   - `packages/core/src/tools/` — Deterministic tools (`repo-map`, `diff-brief`, `impact`, `slop-scan`, `git-why`, `worktree`, `scope`, `hypothesis-log`, `trace-fail`, `verify`, `stats`, `eval-triggers`, `init`, `scaffold`, `secrets`, `exec`).
-  - `packages/core/src/hooks/` — Cross-agent guardrail hook normalizer, evaluators (`careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`), and adapter formatters.
+  - `packages/core/src/hooks/` — Cross-agent guardrail hook normalizer, evaluators (`careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`, `model-router`), and adapter formatters.
 - `packages/adapters/` — Per-agent generators and installers (`antigravity`, `claude`, `cursor`, `codex`, `gemini`) plus `hooks-config.ts` (`--with-hooks`) and `mcp-config.ts` (`--with-mcp`).
 - `packages/cli/` — `bstack` CLI entrypoint, argument parsing, and output formatters.
 - `packages/mcp/` — Zero-dependency JSON-RPC 2.0 stdio MCP server (`bstack-mcp`) exposing 8 `butterfly_*` tools.

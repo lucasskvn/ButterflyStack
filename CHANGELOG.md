@@ -7,6 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- Unified `.butterfly/config.json` (`schemaVersion: 1`) as the single configuration file across the entire stack (`agents`, `hooks`, `slopScan`, `verify`, `diffBrief`, `impact`, `worktree`, `scope`), seeded cleanly by `bstack init` and inspectable with `bstack config` (including UTF-8 BOM tolerance and hard security invariants for `secret-shield`, `SECRET_EXPOSED`, `MERGE_CONFLICT_MARKER`, and workspace-contained `scope.defaultPaths`).
+- Portable role-based subagent model routing (`modelTier`: `fast`, `balanced`, `reasoning`, `inherit`) across `agents/*.md`, `butterfly.manifest.json`, `validator`, `bstack new agent`, `bstack list`, and `.butterfly/config.json` (seeded by `bstack init` with `agents.modelTiers` and `agents.models`), with per-target compiled agent generation for Antigravity (`subagent: true`, `mainAgent: false`, `verifier` tools, and `Model` guidance) and Claude Code (`model: haiku | sonnet | opus | inherit` or custom model IDs), plus runtime per-project enforcement via the `model-router` `PreToolUse` hook.
 - Public open-source community health files: `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, GitHub issue/PR templates, and automated tag release workflow (`.github/workflows/release.yml`).
 
 ### Changed
