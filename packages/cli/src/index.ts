@@ -517,6 +517,7 @@ function main(argv: readonly string[]): number {
     dryRun: parsed.dryRun,
     withHooks: parsed.withHooks,
     withMcp: parsed.withMcp,
+    runtime: parsed.runtime,
   };
 
   if (parsed.command === "install") {

@@ -79,10 +79,18 @@ export const claudeAdapter: AgentAdapter = {
       ),
       installManagedRulesBlock(paths.rulesFile, rulesBody, ctx.dryRun),
       ...(ctx.withHooks
-        ? [installClaudeHooks(paths.settingsFile, ctx.repoRoot, ctx.dryRun)]
+        ? [installClaudeHooks(paths.settingsFile, ctx.repoRoot, ctx.dryRun, ctx.runtime)]
         : []),
       ...(ctx.withMcp
-        ? [installMcpServerConfig(paths.mcpFile, ctx.repoRoot, ctx.dryRun, "Claude MCP config")]
+        ? [
+            installMcpServerConfig(
+              paths.mcpFile,
+              ctx.repoRoot,
+              ctx.dryRun,
+              "Claude MCP config",
+              ctx.runtime
+            ),
+          ]
         : []),
     ];
 
@@ -133,9 +141,9 @@ export const claudeAdapter: AgentAdapter = {
         configRoot: ctx.destBase,
       }),
       inspectManagedRulesBlock("rules:CLAUDE.md", paths.rulesFile),
-      ...(ctx.withHooks ? [inspectClaudeHooks(paths.settingsFile, ctx.repoRoot)] : []),
+      ...(ctx.withHooks ? [inspectClaudeHooks(paths.settingsFile, ctx.repoRoot, ctx.runtime)] : []),
       ...(ctx.withMcp
-        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Claude MCP config")]
+        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Claude MCP config", ctx.runtime)]
         : []),
     ];
 

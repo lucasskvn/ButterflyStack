@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
+import { resolveExecutableOnPath } from "../runtime.ts";
 
 export interface SubprocessResult {
   exitCode: number;
@@ -32,22 +32,13 @@ function resolveWindowsBatchWrapper(command: string): string | null {
     return lower.endsWith(".cmd") || lower.endsWith(".bat") ? command : null;
   }
 
-  const pathEnv = process.env["PATH"] ?? "";
-  const dirs = pathEnv.split(";").filter((d) => d.length > 0);
-  const exts = [".exe", ".com", ".cmd", ".bat"];
-
-  for (const dir of dirs) {
-    for (const ext of exts) {
-      const candidate = path.join(dir, `${command}${ext}`);
-      if (fs.existsSync(candidate)) {
-        if (ext === ".cmd" || ext === ".bat") {
-          return candidate;
-        }
-        return null;
-      }
-    }
-  }
-  return null;
+  const resolved = resolveExecutableOnPath(command, {
+    platform: "win32",
+    pathext: ".EXE;.COM;.CMD;.BAT",
+  });
+  if (!resolved) return null;
+  const lower = resolved.toLowerCase();
+  return lower.endsWith(".cmd") || lower.endsWith(".bat") ? resolved : null;
 }
 
 export function runSubprocess(

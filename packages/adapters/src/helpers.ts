@@ -6,10 +6,12 @@ import {
   inspectManagedDirectory,
   installDirectory,
   isPathInside,
+  isRuntimeExecutable,
   loadProjectConfig,
   parseFrontmatter,
   removeManagedBlock,
   resolveConfiguredAgentModel,
+  resolveScriptRuntime,
   safeRemoveLink,
   uninstallManagedDirectory,
   uninstallManagedFile,
@@ -24,6 +26,8 @@ import type {
   InstallAction,
   InstallMode,
   InstallProfile,
+  RuntimePreference,
+  ScriptRuntime,
   SkillManifestEntry,
 } from "../../core/src/index.ts";
 
@@ -37,6 +41,46 @@ export interface AgentCompileOptions {
 const VALID_TIER_SET = new Set<string>(VALID_AGENT_MODEL_TIERS);
 
 export const MANAGED_FILE_MARKER = "<!-- butterfly-stack:managed -->";
+
+export function normalizeComparablePath(filePath: string): string {
+  const normalized = filePath.replace(/\\/g, "/");
+  return process.platform === "win32" ? normalized.toLowerCase() : normalized;
+}
+
+export interface RuntimeValidationResult {
+  ok: boolean;
+  status: "ok" | "warn" | "fail";
+  detail?: string;
+}
+
+export function validateConfiguredRuntime(
+  configuredRuntime: ScriptRuntime,
+  runtimePreference: RuntimePreference,
+  subject: "hook" | "MCP"
+): RuntimeValidationResult {
+  if (runtimePreference !== "auto" && configuredRuntime !== runtimePreference) {
+    return {
+      ok: false,
+      status: "warn",
+      detail: `Configured ${subject} runtime '${configuredRuntime}' differs from requested '${runtimePreference}'; run 'bstack doctor --fix --runtime ${runtimePreference}'`,
+    };
+  }
+
+  if (!isRuntimeExecutable(configuredRuntime)) {
+    const recommended = resolveScriptRuntime("auto");
+    const fixHint =
+      recommended !== configuredRuntime
+        ? `run 'bstack doctor --fix --runtime ${recommended}' to switch to '${recommended}'`
+        : `install '${configuredRuntime}' or run 'bstack doctor --fix --runtime <bun|node>'`;
+    return {
+      ok: false,
+      status: "fail",
+      detail: `Configured ${subject} runtime '${configuredRuntime}' is not available on PATH; ${fixHint}`,
+    };
+  }
+
+  return { ok: true, status: "ok" };
+}
 
 export function composeRulesMarkdown(repoRoot: string, manifest: ButterflyManifest): string {
   const core = fs.readFileSync(path.join(repoRoot, manifest.principles.core), "utf8").trim();

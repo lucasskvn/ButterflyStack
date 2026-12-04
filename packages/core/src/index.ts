@@ -140,6 +140,23 @@ export type {
   HookName,
 } from "./hooks/index.ts";
 
+export {
+  SUPPORTED_SCRIPT_RUNTIMES,
+  detectCurrentRuntime,
+  isExecutableOnPath,
+  isRuntimeExecutable,
+  parseScriptRuntime,
+  resolveExecutableOnPath,
+  resolveScriptRuntime,
+  splitPathEnv,
+} from "./runtime.ts";
+export type {
+  PathLookupOptions,
+  RuntimePreference,
+  RuntimeResolutionOptions,
+  ScriptRuntime,
+} from "./runtime.ts";
+
 export { VALID_AGENT_MODEL_TIERS } from "./types.ts";
 
 export type {

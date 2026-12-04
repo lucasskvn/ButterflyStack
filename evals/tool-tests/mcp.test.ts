@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  AVAILABLE_SCRIPT_RUNTIMES,
+  afterEach,
+  describe,
+  expect,
+  resolveRuntimeExecutableForTest,
+  test,
+} from "../test-kit.ts";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -143,7 +150,7 @@ describe("bstack-mcp JSON-RPC server", () => {
     expect(JSON.parse(hypText).entry.status).toBe("confirmed");
   });
 
-  for (const runtime of ["bun", "node"] as const) {
+  for (const runtime of AVAILABLE_SCRIPT_RUNTIMES) {
     test(`stdio subprocess works end-to-end under ${runtime}`, () => {
       const stdinPayload = [
         JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
@@ -157,7 +164,7 @@ describe("bstack-mcp JSON-RPC server", () => {
         }),
       ].join("\n") + "\n";
 
-      const proc = spawnSync(runtime, [MCP_INDEX], {
+      const proc = spawnSync(resolveRuntimeExecutableForTest(runtime), [MCP_INDEX], {
         cwd: REPO_ROOT,
         input: stdinPayload,
         encoding: "utf8",

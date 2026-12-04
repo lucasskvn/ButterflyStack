@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { loadProjectConfig } from "../config.ts";
 import type { VerifyGateName } from "../config.ts";
+import { isExecutableOnPath } from "../runtime.ts";
 import { runSubprocess } from "./exec.ts";
 
 export interface RepoGitInfo {
@@ -92,7 +93,12 @@ function detectPackageManager(
 
   const scriptText = Object.values(scripts).join(" ");
   if (/\bbun\b/.test(scriptText)) return "bun";
-  if (fs.existsSync(path.join(cwd, "package.json"))) return "npm";
+  if (fs.existsSync(path.join(cwd, "package.json"))) {
+    if (!isExecutableOnPath("npm") && isExecutableOnPath("bun")) {
+      return "bun";
+    }
+    return "npm";
+  }
   return null;
 }
 

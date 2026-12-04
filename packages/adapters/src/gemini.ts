@@ -59,7 +59,8 @@ export const geminiAdapter: AgentAdapter = {
               paths.settingsFile,
               ctx.repoRoot,
               ctx.dryRun,
-              "Gemini settings.json MCP"
+              "Gemini settings.json MCP",
+              ctx.runtime
             ),
           ]
         : []),
@@ -109,7 +110,8 @@ export const geminiAdapter: AgentAdapter = {
             inspectMcpServerConfig(
               paths.settingsFile,
               ctx.repoRoot,
-              "Gemini settings.json MCP"
+              "Gemini settings.json MCP",
+              ctx.runtime
             ),
           ]
         : []),

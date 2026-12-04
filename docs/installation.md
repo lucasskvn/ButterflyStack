@@ -16,22 +16,26 @@ git clone https://github.com/lucasskvn/ButterflyStack.git
 cd ButterflyStack
 
 # Run the single verification gate (validate + trigger evals + test suite)
+# Works with either Bun 1.4+ or Node.js 24+:
 bun run check
-
-# Or validate directly with Node.js 24+
-node packages/cli/src/index.ts validate
+# or:
+npm run check
 ```
 
 ## Install Into Your AI Coding Harness
 
-Run `bstack install` from inside the `ButterflyStack` repository (or pass `--dest <path>` to target another workspace directory for `--scope project`).
+Run `bstack install` from inside the `ButterflyStack` repository using either `bun` or `node` (pass `--dest <path>` to target another workspace directory for `--scope project`). By default (`--runtime auto`), `--with-hooks` and `--with-mcp` automatically wire whichever runtime (`bun` or `node`) invoked the installer (falling back to the other if only one is on `PATH`), or you can pin one explicitly with `--runtime bun` or `--runtime node`.
 
 ### Antigravity (`antigravity` / `agy`)
 
 **Global plugin bundle** (recommended — installs skills, agents, always-on rules, hooks, and `bstack-mcp` into `~/.gemini/config/plugins/butterfly-stack/`; on Windows, bundled `skills/` automatically install as standalone managed copies so Antigravity's plugin scanner discovers all 15 skills cleanly):
 
 ```bash
+# With Bun 1.4+
 bun packages/cli/src/index.ts install --target antigravity --scope global --with-hooks --with-mcp
+
+# Or with Node.js 24+ (no Bun required)
+node packages/cli/src/index.ts install --target antigravity --scope global --with-hooks --with-mcp
 ```
 
 *Package distribution (`bunx` / `npx` ready):* Once published to npm, `bstack` and `bstack-mcp` can also be invoked without cloning (`bunx --package butterfly-stack bstack ...` or `npx --package butterfly-stack bstack ...`).
@@ -98,6 +102,7 @@ bun packages/cli/src/index.ts install --target antigravity,claude,cursor --scope
 | `--scope <scope>` | `project` | Install at `project` root or user `global` home directory |
 | `--mode <mode>` | `link` | Symlink/junction (`link`) or standalone managed copy (`copy`) |
 | `--profile <profile>` | `core` | Content profile (`core` or `full`) |
+| `--runtime <runtime>` | `auto` | Runtime wired into hooks & MCP configs: `auto` (detect active/available `bun` or `node`), `bun`, or `node` |
 | `--dest <path>` | `cwd` / `$HOME` | Override destination root directory |
 | `--with-hooks` | `false` | Wire `careful-shell`, `secret-shield`, `loop-breaker`, `freeze-scope`, and `model-router` (`antigravity`, `claude`, `cursor`) |
 | `--with-mcp` | `false` | Wire `butterfly-stack` MCP stdio server (`antigravity`, `claude`, `cursor`, `gemini`) |

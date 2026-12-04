@@ -1,14 +1,27 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { DoctorCheck, InstallAction } from "../../core/src/index.ts";
+import { parseScriptRuntime, resolveScriptRuntime } from "../../core/src/index.ts";
+import type {
+  DoctorCheck,
+  InstallAction,
+  RuntimePreference,
+  ScriptRuntime,
+} from "../../core/src/index.ts";
+import { normalizeComparablePath, validateConfiguredRuntime } from "./helpers.ts";
 
 export const MCP_SERVER_NAME = "butterfly-stack";
 
-function buildMcpServerEntry(repoRoot: string): { command: string; args: string[] } {
-  const mcpEntry = path.join(repoRoot, "packages", "mcp", "src", "index.ts").replace(/\\/g, "/");
+function buildMcpEntryPath(repoRoot: string): string {
+  return path.join(repoRoot, "packages", "mcp", "src", "index.ts").replace(/\\/g, "/");
+}
+
+function buildMcpServerEntry(
+  repoRoot: string,
+  runtime: ScriptRuntime
+): { command: string; args: string[] } {
   return {
-    command: "bun",
-    args: [mcpEntry],
+    command: runtime,
+    args: [buildMcpEntryPath(repoRoot)],
   };
 }
 
@@ -23,7 +36,8 @@ export function installMcpServerConfig(
   destFile: string,
   repoRoot: string,
   dryRun: boolean,
-  label: string = "MCP config"
+  label: string = "MCP config",
+  runtimePreference: RuntimePreference = "auto"
 ): InstallAction {
   const absDest = path.resolve(destFile);
   const existed = fs.existsSync(absDest);
@@ -51,10 +65,11 @@ export function installMcpServerConfig(
     }
   }
 
+  const runtime = resolveScriptRuntime(runtimePreference);
   const existingServers = asPlainObject(rootObj["mcpServers"]) ?? {};
   const nextServers: Record<string, unknown> = {
     ...existingServers,
-    [MCP_SERVER_NAME]: buildMcpServerEntry(repoRoot),
+    [MCP_SERVER_NAME]: buildMcpServerEntry(repoRoot, runtime),
   };
   rootObj["mcpServers"] = nextServers;
 
@@ -65,7 +80,7 @@ export function installMcpServerConfig(
       kind: "mcp",
       target: absDest,
       status: "unchanged",
-      detail: `${label} already up to date`,
+      detail: `${label} already up to date (${runtime})`,
     };
   }
 
@@ -74,7 +89,7 @@ export function installMcpServerConfig(
       kind: "mcp",
       target: absDest,
       status: "planned",
-      detail: existed ? `Would update ${label}` : `Would create ${label}`,
+      detail: existed ? `Would update ${label} (${runtime})` : `Would create ${label} (${runtime})`,
     };
   }
 
@@ -84,7 +99,7 @@ export function installMcpServerConfig(
     kind: "mcp",
     target: absDest,
     status: existed ? "updated" : "created",
-    detail: existed ? `Updated ${label}` : `Created ${label}`,
+    detail: existed ? `Updated ${label} (${runtime})` : `Created ${label} (${runtime})`,
   };
 }
 
@@ -173,7 +188,8 @@ export function uninstallMcpServerConfig(
 export function inspectMcpServerConfig(
   destFile: string,
   repoRoot: string,
-  label: string = "MCP config"
+  label: string = "MCP config",
+  runtimePreference: RuntimePreference = "auto"
 ): DoctorCheck {
   const absDest = path.resolve(destFile);
   if (!fs.existsSync(absDest)) {
@@ -189,13 +205,17 @@ export function inspectMcpServerConfig(
     const parsed = asPlainObject(JSON.parse(fs.readFileSync(absDest, "utf8")));
     const servers = parsed ? asPlainObject(parsed["mcpServers"]) : null;
     const entry = servers ? asPlainObject(servers[MCP_SERVER_NAME]) : null;
-    const expected = buildMcpServerEntry(repoRoot);
-    if (
-      !entry ||
-      entry["command"] !== expected.command ||
-      !Array.isArray(entry["args"]) ||
-      entry["args"][0] !== expected.args[0]
-    ) {
+    const expectedEntryPath = normalizeComparablePath(buildMcpEntryPath(repoRoot));
+    const configuredArg =
+      entry && Array.isArray(entry["args"]) && typeof entry["args"][0] === "string"
+        ? normalizeComparablePath(entry["args"][0])
+        : null;
+    const configuredRuntime =
+      entry && typeof entry["command"] === "string"
+        ? parseScriptRuntime(entry["command"])
+        : null;
+
+    if (!entry || !configuredRuntime || configuredArg !== expectedEntryPath) {
       return {
         name: `mcp:${path.basename(absDest)}`,
         target: absDest,
@@ -203,11 +223,26 @@ export function inspectMcpServerConfig(
         detail: `Missing or mismatched '${MCP_SERVER_NAME}' server entry`,
       };
     }
+
+    const runtimeValidation = validateConfiguredRuntime(
+      configuredRuntime,
+      runtimePreference,
+      "MCP"
+    );
+    if (!runtimeValidation.ok) {
+      return {
+        name: `mcp:${path.basename(absDest)}`,
+        target: absDest,
+        status: runtimeValidation.status,
+        detail: runtimeValidation.detail ?? "Invalid MCP runtime configuration",
+      };
+    }
+
     return {
       name: `mcp:${path.basename(absDest)}`,
       target: absDest,
       status: "ok",
-      detail: `Configured '${MCP_SERVER_NAME}' MCP server`,
+      detail: `Configured '${MCP_SERVER_NAME}' MCP server (${configuredRuntime})`,
     };
   } catch {
     return {

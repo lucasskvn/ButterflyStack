@@ -69,6 +69,7 @@ export function formatUsage(): string {
     "  --scope <scope>       Installation scope: project (default) or global",
     "  --mode <mode>         Installation mode: link (default) or copy",
     "  --profile <profile>   Content profile: core (default) or full",
+    "  --runtime <runtime>   Hook/MCP runtime: auto (default), bun, or node",
     "  --dest <path>         Override install destination base directory",
     "  --with-hooks          Wire guardrail hook configs on antigravity, claude, and cursor",
     "  --with-mcp            Wire bstack-mcp server config on antigravity, claude, cursor, gemini",

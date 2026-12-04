@@ -1,4 +1,9 @@
-import type { InstallMode, InstallProfile, InstallScope } from "../../core/src/index.ts";
+import type {
+  InstallMode,
+  InstallProfile,
+  InstallScope,
+  RuntimePreference,
+} from "../../core/src/index.ts";
 
 export type CliCommand =
   | "validate"
@@ -31,6 +36,7 @@ export interface ParsedCliArgs {
   scope: InstallScope;
   mode: InstallMode;
   profile: InstallProfile;
+  runtime: RuntimePreference;
   dest?: string;
   cwd?: string;
   base?: string;
@@ -105,6 +111,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
     scope: "project",
     mode: "link",
     profile: "core",
+    runtime: "auto",
     staged: false,
     strict: false,
     withHooks: false,
@@ -201,6 +208,18 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
           throw new Error(`Invalid --profile '${read.value}'. Expected 'core' or 'full'.`);
         }
         result.profile = read.value;
+        i = read.nextIndex;
+        continue;
+      }
+
+      if (flag === "--runtime") {
+        const read = readOptionValue(argv, i, flag, inlineValue);
+        if (read.value !== "auto" && read.value !== "bun" && read.value !== "node") {
+          throw new Error(
+            `Invalid --runtime '${read.value}'. Expected 'auto', 'bun', or 'node'.`
+          );
+        }
+        result.runtime = read.value;
         i = read.nextIndex;
         continue;
       }

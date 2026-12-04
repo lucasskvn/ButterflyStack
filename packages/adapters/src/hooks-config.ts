@@ -1,17 +1,102 @@
 import fs from "node:fs";
 import path from "node:path";
+import { parseScriptRuntime, resolveScriptRuntime } from "../../core/src/index.ts";
 import type {
   DoctorCheck,
   HookDefinition,
   HooksRegistry,
   InstallAction,
+  RuntimePreference,
+  ScriptRuntime,
 } from "../../core/src/index.ts";
+import { normalizeComparablePath, validateConfiguredRuntime } from "./helpers.ts";
 
 const BSTACK_HOOK_SIGNATURE = 'packages/cli/src/index.ts" hook ';
 
-function buildHookCommand(repoRoot: string, hookName: string, adapter: string): string {
-  const cliPath = path.join(repoRoot, "packages", "cli", "src", "index.ts").replace(/\\/g, "/");
-  return `bun "${cliPath}" hook ${hookName} --adapter ${adapter}`;
+function buildCliEntryPath(repoRoot: string): string {
+  return path.join(repoRoot, "packages", "cli", "src", "index.ts").replace(/\\/g, "/");
+}
+
+function buildHookCommand(
+  repoRoot: string,
+  hookName: string,
+  adapter: string,
+  runtime: ScriptRuntime
+): string {
+  const cliPath = buildCliEntryPath(repoRoot);
+  return `${runtime} "${cliPath}" hook ${hookName} --adapter ${adapter}`;
+}
+
+function collectCommandsFromEntry(entry: unknown): string[] {
+  const obj = asPlainObject(entry);
+  if (!obj) return [];
+  const commands: string[] = [];
+  if (typeof obj["command"] === "string") {
+    commands.push(obj["command"]);
+  }
+  if (Array.isArray(obj["hooks"])) {
+    for (const inner of obj["hooks"]) {
+      const innerObj = asPlainObject(inner);
+      if (innerObj && typeof innerObj["command"] === "string") {
+        commands.push(innerObj["command"]);
+      }
+    }
+  }
+  return commands;
+}
+
+function inspectHookCommands(
+  commands: readonly string[],
+  repoRoot: string,
+  runtimePreference: RuntimePreference
+): { ok: true; runtimes: ScriptRuntime[] } | { ok: false; status: "warn" | "fail"; detail: string } {
+  if (commands.length === 0) {
+    return {
+      ok: false,
+      status: "fail",
+      detail: "ButterflyStack hook entries contain no executable commands",
+    };
+  }
+
+  const expectedCliPath = normalizeComparablePath(buildCliEntryPath(repoRoot));
+  const runtimes = new Set<ScriptRuntime>();
+
+  for (const cmd of commands) {
+    const configuredRuntime = parseScriptRuntime(cmd);
+    if (!configuredRuntime) {
+      return {
+        ok: false,
+        status: "fail",
+        detail: "Unsupported runtime in ButterflyStack hook command",
+      };
+    }
+
+    const normalizedCmd = normalizeComparablePath(cmd);
+    if (!normalizedCmd.includes(`"${expectedCliPath}"`)) {
+      return {
+        ok: false,
+        status: "warn",
+        detail: "ButterflyStack hook command points to a different repository path; run 'bstack doctor --fix'",
+      };
+    }
+
+    const runtimeValidation = validateConfiguredRuntime(
+      configuredRuntime,
+      runtimePreference,
+      "hook"
+    );
+    if (!runtimeValidation.ok) {
+      return {
+        ok: false,
+        status: runtimeValidation.status === "warn" ? "warn" : "fail",
+        detail: runtimeValidation.detail ?? "Invalid hook runtime configuration",
+      };
+    }
+
+    runtimes.add(configuredRuntime);
+  }
+
+  return { ok: true, runtimes: [...runtimes] };
 }
 
 function loadEnabledHookDefinitions(repoRoot: string): HookDefinition[] {
@@ -85,7 +170,8 @@ function isBstackCommandEntry(entry: unknown): boolean {
 export function installAntigravityHooks(
   destFile: string,
   repoRoot: string,
-  dryRun: boolean
+  dryRun: boolean,
+  runtimePreference: RuntimePreference = "auto"
 ): InstallAction {
   const absDest = path.resolve(destFile);
   const existed = fs.existsSync(absDest);
@@ -119,10 +205,11 @@ export function installAntigravityHooks(
     }
   }
 
+  const runtime = resolveScriptRuntime(runtimePreference);
   const defs = loadEnabledHookDefinitions(repoRoot);
   for (const def of defs) {
     const key = `butterfly-${def.name}`;
-    const command = buildHookCommand(repoRoot, def.name, "antigravity");
+    const command = buildHookCommand(repoRoot, def.name, "antigravity", runtime);
     if (def.name === "loop-breaker") {
       rootObj[key] = {
         PostToolUse: [
@@ -146,7 +233,13 @@ export function installAntigravityHooks(
   }
 
   const desired = `${JSON.stringify(rootObj, null, 2)}\n`;
-  return writeMergedJsonFile(absDest, desired, existed, dryRun, "Antigravity hooks.json");
+  return writeMergedJsonFile(
+    absDest,
+    desired,
+    existed,
+    dryRun,
+    `Antigravity hooks.json (${runtime})`
+  );
 }
 
 export function uninstallAntigravityHooks(destFile: string, dryRun: boolean): InstallAction {
@@ -227,7 +320,11 @@ export function uninstallAntigravityHooks(destFile: string, dryRun: boolean): In
   };
 }
 
-export function inspectAntigravityHooks(destFile: string, repoRoot: string): DoctorCheck {
+export function inspectAntigravityHooks(
+  destFile: string,
+  repoRoot: string,
+  runtimePreference: RuntimePreference = "auto"
+): DoctorCheck {
   const absDest = path.resolve(destFile);
   if (!fs.existsSync(absDest)) {
     return {
@@ -273,11 +370,33 @@ export function inspectAntigravityHooks(destFile: string, repoRoot: string): Doc
         };
       }
     }
+
+    const commands: string[] = [];
+    for (const def of defs) {
+      const entry = asPlainObject(parsed[`butterfly-${def.name}`]);
+      if (!entry) continue;
+      for (const value of Object.values(entry)) {
+        if (!Array.isArray(value)) continue;
+        for (const item of value) {
+          commands.push(...collectCommandsFromEntry(item));
+        }
+      }
+    }
+    const runtimeCheck = inspectHookCommands(commands, repoRoot, runtimePreference);
+    if (!runtimeCheck.ok) {
+      return {
+        name: "hooks:hooks.json",
+        target: absDest,
+        status: runtimeCheck.status,
+        detail: runtimeCheck.detail,
+      };
+    }
+
     return {
       name: "hooks:hooks.json",
       target: absDest,
       status: "ok",
-      detail: `Configured ${defs.length} ButterflyStack hook(s)`,
+      detail: `Configured ${defs.length} ButterflyStack hook(s) (${runtimeCheck.runtimes.join(", ")})`,
     };
   } catch {
     return {
@@ -299,7 +418,8 @@ function claudeMatcherForHook(def: HookDefinition): string {
 export function installClaudeHooks(
   settingsFile: string,
   repoRoot: string,
-  dryRun: boolean
+  dryRun: boolean,
+  runtimePreference: RuntimePreference = "auto"
 ): InstallAction {
   const absDest = path.resolve(settingsFile);
   const existed = fs.existsSync(absDest);
@@ -336,6 +456,7 @@ export function installClaudeHooks(
     ? existingHooks["PostToolUse"].filter((e) => !isBstackCommandEntry(e))
     : [];
 
+  const runtime = resolveScriptRuntime(runtimePreference);
   const defs = loadEnabledHookDefinitions(repoRoot);
   for (const def of defs) {
     const entry = {
@@ -343,7 +464,7 @@ export function installClaudeHooks(
       hooks: [
         {
           type: "command",
-          command: buildHookCommand(repoRoot, def.name, "claude"),
+          command: buildHookCommand(repoRoot, def.name, "claude", runtime),
         },
       ],
     };
@@ -359,7 +480,13 @@ export function installClaudeHooks(
   rootObj["hooks"] = nextHooks;
 
   const desired = `${JSON.stringify(rootObj, null, 2)}\n`;
-  return writeMergedJsonFile(absDest, desired, existed, dryRun, "Claude settings.json hooks");
+  return writeMergedJsonFile(
+    absDest,
+    desired,
+    existed,
+    dryRun,
+    `Claude settings.json hooks (${runtime})`
+  );
 }
 
 export function uninstallClaudeHooks(settingsFile: string, dryRun: boolean): InstallAction {
@@ -463,7 +590,11 @@ export function uninstallClaudeHooks(settingsFile: string, dryRun: boolean): Ins
   };
 }
 
-export function inspectClaudeHooks(settingsFile: string, repoRoot: string): DoctorCheck {
+export function inspectClaudeHooks(
+  settingsFile: string,
+  repoRoot: string,
+  runtimePreference: RuntimePreference = "auto"
+): DoctorCheck {
   const absDest = path.resolve(settingsFile);
   if (!fs.existsSync(absDest)) {
     return {
@@ -490,20 +621,32 @@ export function inspectClaudeHooks(settingsFile: string, repoRoot: string): Doct
       ...(Array.isArray(hooksObj["PreToolUse"]) ? hooksObj["PreToolUse"] : []),
       ...(Array.isArray(hooksObj["PostToolUse"]) ? hooksObj["PostToolUse"] : []),
     ];
-    const bstackCount = allEntries.filter((e) => isBstackCommandEntry(e)).length;
-    if (bstackCount < defs.length) {
+    const bstackEntries = allEntries.filter((e) => isBstackCommandEntry(e));
+    if (bstackEntries.length < defs.length) {
       return {
         name: "hooks:settings.json",
         target: absDest,
         status: "fail",
-        detail: `Expected ${defs.length} ButterflyStack hooks, found ${bstackCount}`,
+        detail: `Expected ${defs.length} ButterflyStack hooks, found ${bstackEntries.length}`,
+      };
+    }
+    const commands = bstackEntries
+      .flatMap((entry) => collectCommandsFromEntry(entry))
+      .filter((cmd) => cmd.includes(BSTACK_HOOK_SIGNATURE));
+    const runtimeCheck = inspectHookCommands(commands, repoRoot, runtimePreference);
+    if (!runtimeCheck.ok) {
+      return {
+        name: "hooks:settings.json",
+        target: absDest,
+        status: runtimeCheck.status,
+        detail: runtimeCheck.detail,
       };
     }
     return {
       name: "hooks:settings.json",
       target: absDest,
       status: "ok",
-      detail: `Configured ${bstackCount} ButterflyStack hook(s)`,
+      detail: `Configured ${bstackEntries.length} ButterflyStack hook(s) (${runtimeCheck.runtimes.join(", ")})`,
     };
   } catch {
     return {
@@ -518,7 +661,8 @@ export function inspectClaudeHooks(settingsFile: string, repoRoot: string): Doct
 export function installCursorHooks(
   hooksFile: string,
   repoRoot: string,
-  dryRun: boolean
+  dryRun: boolean,
+  runtimePreference: RuntimePreference = "auto"
 ): InstallAction {
   const absDest = path.resolve(hooksFile);
   const existed = fs.existsSync(absDest);
@@ -558,10 +702,11 @@ export function installCursorHooks(
     ? existingHooks["postToolUse"].filter((e) => !isBstackCommandEntry(e))
     : [];
 
+  const runtime = resolveScriptRuntime(runtimePreference);
   const defs = loadEnabledHookDefinitions(repoRoot);
   for (const def of defs) {
     const entry = {
-      command: buildHookCommand(repoRoot, def.name, "cursor"),
+      command: buildHookCommand(repoRoot, def.name, "cursor", runtime),
       matcher: def.matcher ?? "*",
     };
     if (def.event === "PostToolUse") {
@@ -576,7 +721,13 @@ export function installCursorHooks(
   rootObj["hooks"] = nextHooks;
 
   const desired = `${JSON.stringify(rootObj, null, 2)}\n`;
-  return writeMergedJsonFile(absDest, desired, existed, dryRun, "Cursor hooks.json");
+  return writeMergedJsonFile(
+    absDest,
+    desired,
+    existed,
+    dryRun,
+    `Cursor hooks.json (${runtime})`
+  );
 }
 
 export function uninstallCursorHooks(hooksFile: string, dryRun: boolean): InstallAction {
@@ -683,7 +834,11 @@ export function uninstallCursorHooks(hooksFile: string, dryRun: boolean): Instal
   };
 }
 
-export function inspectCursorHooks(hooksFile: string, repoRoot: string): DoctorCheck {
+export function inspectCursorHooks(
+  hooksFile: string,
+  repoRoot: string,
+  runtimePreference: RuntimePreference = "auto"
+): DoctorCheck {
   const absDest = path.resolve(hooksFile);
   if (!fs.existsSync(absDest)) {
     return {
@@ -710,20 +865,32 @@ export function inspectCursorHooks(hooksFile: string, repoRoot: string): DoctorC
       ...(Array.isArray(hooksObj["preToolUse"]) ? hooksObj["preToolUse"] : []),
       ...(Array.isArray(hooksObj["postToolUse"]) ? hooksObj["postToolUse"] : []),
     ];
-    const bstackCount = allEntries.filter((e) => isBstackCommandEntry(e)).length;
-    if (bstackCount < defs.length) {
+    const bstackEntries = allEntries.filter((e) => isBstackCommandEntry(e));
+    if (bstackEntries.length < defs.length) {
       return {
         name: "hooks:hooks.json",
         target: absDest,
         status: "fail",
-        detail: `Expected ${defs.length} ButterflyStack hooks, found ${bstackCount}`,
+        detail: `Expected ${defs.length} ButterflyStack hooks, found ${bstackEntries.length}`,
+      };
+    }
+    const commands = bstackEntries
+      .flatMap((entry) => collectCommandsFromEntry(entry))
+      .filter((cmd) => cmd.includes(BSTACK_HOOK_SIGNATURE));
+    const runtimeCheck = inspectHookCommands(commands, repoRoot, runtimePreference);
+    if (!runtimeCheck.ok) {
+      return {
+        name: "hooks:hooks.json",
+        target: absDest,
+        status: runtimeCheck.status,
+        detail: runtimeCheck.detail,
       };
     }
     return {
       name: "hooks:hooks.json",
       target: absDest,
       status: "ok",
-      detail: `Configured ${bstackCount} ButterflyStack hook(s)`,
+      detail: `Configured ${bstackEntries.length} ButterflyStack hook(s) (${runtimeCheck.runtimes.join(", ")})`,
     };
   } catch {
     return {

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, test } from "../test-kit.ts";
 import {
   BLOCK_END,
   BLOCK_START,

@@ -6,6 +6,7 @@ import type {
   InstallProfile,
   InstallResult,
   InstallScope,
+  RuntimePreference,
   UninstallResult,
 } from "../../core/src/index.ts";
 
@@ -19,6 +20,7 @@ export interface AdapterContext {
   dryRun: boolean;
   withHooks?: boolean;
   withMcp?: boolean;
+  runtime?: RuntimePreference;
 }
 
 export interface AgentAdapter {

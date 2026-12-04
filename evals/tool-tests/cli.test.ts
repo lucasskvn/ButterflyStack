@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import {
+  AVAILABLE_SCRIPT_RUNTIMES,
+  afterEach,
+  describe,
+  expect,
+  resolveRuntimeExecutableForTest,
+  test,
+} from "../test-kit.ts";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { safeRemoveLink } from "../../packages/core/src/index.ts";
+import { isRuntimeExecutable, safeRemoveLink } from "../../packages/core/src/index.ts";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const CLI_PATH = path.join(REPO_ROOT, "packages", "cli", "src", "index.ts");
@@ -43,7 +50,8 @@ afterEach(() => {
 });
 
 function runCli(runtime: "bun" | "node", args: string[]) {
-  const proc = spawnSync(runtime, [CLI_PATH, ...args], {
+  const executable = resolveRuntimeExecutableForTest(runtime);
+  const proc = spawnSync(executable, [CLI_PATH, ...args], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });
@@ -54,7 +62,7 @@ function runCli(runtime: "bun" | "node", args: string[]) {
   };
 }
 
-for (const runtime of ["bun", "node"] as const) {
+for (const runtime of AVAILABLE_SCRIPT_RUNTIMES) {
   describe(`bstack CLI (${runtime})`, () => {
     test("validate --json succeeds", () => {
       const res = runCli(runtime, ["validate", "--json"]);
@@ -140,7 +148,77 @@ for (const runtime of ["bun", "node"] as const) {
       const res = runCli(runtime, ["install"]);
       expect(res.status).toBe(1);
       expect(res.stderr).toContain("--target");
+
+      const badRuntime = runCli(runtime, ["install", "--target", "antigravity", "--runtime", "deno"]);
+      expect(badRuntime.status).toBe(1);
+      expect(badRuntime.stderr).toContain("--runtime");
     });
+
+    test("install --with-hooks --with-mcp auto-wires active runtime and honors --runtime override", () => {
+      const dest = makeTempDir(`bstack-rt-${runtime}-`);
+      const installed = runCli(runtime, [
+        "install",
+        "--target",
+        "antigravity",
+        "--scope",
+        "global",
+        "--mode",
+        "copy",
+        "--with-hooks",
+        "--with-mcp",
+        "--dest",
+        dest,
+      ]);
+      expect(installed.status).toBe(0);
+
+      const pluginDir = path.join(dest, ".gemini", "config", "plugins", "butterfly-stack");
+      const hooksJson = JSON.parse(fs.readFileSync(path.join(pluginDir, "hooks.json"), "utf8")) as {
+        "butterfly-careful-shell": { PreToolUse: Array<{ hooks: Array<{ command: string }> }> };
+      };
+      const mcpJson = JSON.parse(fs.readFileSync(path.join(pluginDir, "mcp_config.json"), "utf8")) as {
+        mcpServers: { "butterfly-stack": { command: string } };
+      };
+      const otherRuntime = runtime === "bun" ? "node" : "bun";
+      const expectedAuto = isRuntimeExecutable(runtime)
+        ? runtime
+        : isRuntimeExecutable(otherRuntime)
+          ? otherRuntime
+          : runtime;
+      expect(
+        hooksJson["butterfly-careful-shell"].PreToolUse[0]?.hooks[0]?.command.startsWith(
+          `${expectedAuto} `
+        )
+      ).toBe(true);
+      expect(mcpJson.mcpServers["butterfly-stack"].command).toBe(expectedAuto);
+
+      const override = runCli(runtime, [
+        "install",
+        "--target",
+        "antigravity",
+        "--scope",
+        "global",
+        "--mode",
+        "copy",
+        "--with-hooks",
+        "--with-mcp",
+        "--runtime",
+        otherRuntime,
+        "--dest",
+        dest,
+      ]);
+      expect(override.status).toBe(0);
+
+      const hooksAfter = JSON.parse(fs.readFileSync(path.join(pluginDir, "hooks.json"), "utf8")) as {
+        "butterfly-careful-shell": { PreToolUse: Array<{ hooks: Array<{ command: string }> }> };
+      };
+      const mcpAfter = JSON.parse(fs.readFileSync(path.join(pluginDir, "mcp_config.json"), "utf8")) as {
+        mcpServers: { "butterfly-stack": { command: string } };
+      };
+      expect(
+        hooksAfter["butterfly-careful-shell"].PreToolUse[0]?.hooks[0]?.command.startsWith(`${otherRuntime} `)
+      ).toBe(true);
+      expect(mcpAfter.mcpServers["butterfly-stack"].command).toBe(otherRuntime);
+    }, 30_000);
 
     test("stats, repo-map, hook, eval-triggers, and trace-fail work cleanly via CLI", () => {
       const stats = runCli(runtime, ["stats", "--json"]);
@@ -171,10 +249,11 @@ for (const runtime of ["bun", "node"] as const) {
       expect(evalTrigParsed.ok).toBe(true);
       expect(evalTrigParsed.failedCases).toBe(0);
 
-      const traceOk = runCli(runtime, ["trace-fail", "--", "node", "-e", "console.log('ok')"]);
+      const traceExec = resolveRuntimeExecutableForTest(runtime);
+      const traceOk = runCli(runtime, ["trace-fail", "--", traceExec, "-e", "console.log('ok')"]);
       expect(traceOk.status).toBe(0);
 
-      const traceErr = runCli(runtime, ["trace-fail", "--", "node", "-e", "process.exit(2)"]);
+      const traceErr = runCli(runtime, ["trace-fail", "--", traceExec, "-e", "process.exit(2)"]);
       expect(traceErr.status).toBe(2);
     }, 30_000);
 

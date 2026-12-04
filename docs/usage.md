@@ -61,7 +61,7 @@ bun run diff-brief
 bun run impact
 
 # Scan added diff lines & untracked files for secrets, inline comments, logs, TODOs
-bun run slop-scan -- --strict
+node packages/cli/src/index.ts slop-scan --strict
 
 # Inspect why a file or line range exists via git commit rationale
 bun packages/cli/src/index.ts git-why packages/core/src/validator.ts --limit 5

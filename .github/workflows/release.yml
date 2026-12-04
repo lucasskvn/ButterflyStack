@@ -44,14 +44,14 @@ jobs:
             process.stdout.write(`Verified release version ${expected}\n`);
           '
 
-      - name: Run ButterflyStack check gate (validate + eval-triggers + tests)
-        run: bun run check
+      - name: Run ButterflyStack check gate under Bun
+        run: bun packages/cli/src/index.ts validate && bun packages/cli/src/index.ts eval-triggers && bun test --timeout 30000
 
-      - name: Verify Node.js 24 compatibility
-        run: node packages/cli/src/index.ts validate --json
+      - name: Run ButterflyStack check gate under Node.js 24
+        run: npm run check
 
       - name: Verify strict slop-scan
-        run: bun run slop-scan -- --strict
+        run: node packages/cli/src/index.ts slop-scan --strict
 
       - name: Pack release tarball
         run: npm pack

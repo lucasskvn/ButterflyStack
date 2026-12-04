@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "../test-kit.ts";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -82,10 +82,21 @@ describe("deterministic tools", () => {
   test("repo-map detects stack, scripts, git state, and gates", () => {
     const live = buildRepoMap(REPO_ROOT);
     expect(live.stacks).toContain("typescript");
-    expect(live.stacks).toContain("bun");
-    expect(live.packageManager).toBe("bun");
+    expect(live.stacks).toContain("node/js");
+    expect(live.packageManager === "npm" || live.packageManager === "bun").toBe(true);
     expect(live.gates.some((g) => g.gate === "validate")).toBe(true);
     expect(live.gates.some((g) => g.gate === "test")).toBe(true);
+
+    const bunTmp = makeTempDir("bstack-repomap-bun-");
+    fs.writeFileSync(
+      path.join(bunTmp, "package.json"),
+      JSON.stringify({ name: "bun-app", scripts: { test: "bun test" } }),
+      "utf8"
+    );
+    fs.writeFileSync(path.join(bunTmp, "bun.lock"), "", "utf8");
+    const bunMap = buildRepoMap(bunTmp);
+    expect(bunMap.stacks).toContain("bun");
+    expect(bunMap.packageManager).toBe("bun");
 
     const tmp = makeTempDir("bstack-repomap-");
     fs.writeFileSync(
@@ -181,7 +192,7 @@ describe("deterministic tools", () => {
   test("trace-fail compresses passing output and strips passing noise on failure", () => {
     const passRes = runTraceFail({
       cwd: REPO_ROOT,
-      command: ["node", "-e", "for (let i = 0; i < 30; i++) console.log('(pass) test ' + i);"],
+      command: [process.execPath, "-e", "for (let i = 0; i < 30; i++) console.log('(pass) test ' + i);"],
     });
     expect(passRes.ok).toBe(true);
     expect(passRes.exitCode).toBe(0);
@@ -195,7 +206,7 @@ describe("deterministic tools", () => {
     ].join(" ");
     const failRes = runTraceFail({
       cwd: REPO_ROOT,
-      command: ["node", "-e", failScript],
+      command: [process.execPath, "-e", failScript],
       maxLines: 20,
     });
     expect(failRes.ok).toBe(false);
@@ -486,7 +497,7 @@ describe("deterministic tools", () => {
             },
           },
           verify: {
-            gates: [{ gate: "lint", command: ["node", "-e", "console.log('custom lint ok')"] }],
+            gates: [{ gate: "lint", command: [process.execPath, "-e", "console.log('custom lint ok')"] }],
           },
         },
         null,
@@ -651,7 +662,7 @@ describe("deterministic tools", () => {
         gates: [
           {
             gate: "test",
-            command: ["node", "-e", "for (let i=1;i<=10;i++) console.log('line-'+i); process.exit(1);"],
+            command: [process.execPath, "-e", "for (let i=1;i<=10;i++) console.log('line-'+i); process.exit(1);"],
           },
         ],
       },

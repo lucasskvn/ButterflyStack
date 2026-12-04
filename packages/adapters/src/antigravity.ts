@@ -199,7 +199,8 @@ export const antigravityAdapter: AgentAdapter = {
           installAntigravityHooks(
             path.join(ctx.destBase, ".agents", "hooks.json"),
             ctx.repoRoot,
-            ctx.dryRun
+            ctx.dryRun,
+            ctx.runtime
           )
         );
       }
@@ -209,7 +210,8 @@ export const antigravityAdapter: AgentAdapter = {
             path.join(ctx.destBase, ".agents", "mcp_config.json"),
             ctx.repoRoot,
             ctx.dryRun,
-            "Antigravity mcp_config.json"
+            "Antigravity mcp_config.json",
+            ctx.runtime
           )
         );
       }
@@ -325,7 +327,8 @@ export const antigravityAdapter: AgentAdapter = {
             installAntigravityHooks(
               path.join(pluginDir, "hooks.json"),
               ctx.repoRoot,
-              ctx.dryRun
+              ctx.dryRun,
+              ctx.runtime
             )
           );
         }
@@ -335,7 +338,8 @@ export const antigravityAdapter: AgentAdapter = {
               path.join(pluginDir, "mcp_config.json"),
               ctx.repoRoot,
               ctx.dryRun,
-              "Antigravity plugin mcp_config.json"
+              "Antigravity plugin mcp_config.json",
+              ctx.runtime
             )
           );
         }
@@ -490,7 +494,8 @@ export const antigravityAdapter: AgentAdapter = {
         checks.push(
           inspectAntigravityHooks(
             path.join(ctx.destBase, ".agents", "hooks.json"),
-            ctx.repoRoot
+            ctx.repoRoot,
+            ctx.runtime
           )
         );
       }
@@ -499,7 +504,8 @@ export const antigravityAdapter: AgentAdapter = {
           inspectMcpServerConfig(
             path.join(ctx.destBase, ".agents", "mcp_config.json"),
             ctx.repoRoot,
-            "Antigravity mcp_config.json"
+            "Antigravity mcp_config.json",
+            ctx.runtime
           )
         );
       }
@@ -564,7 +570,7 @@ export const antigravityAdapter: AgentAdapter = {
       );
       if (ctx.withHooks) {
         checks.push(
-          inspectAntigravityHooks(path.join(pluginDir, "hooks.json"), ctx.repoRoot)
+          inspectAntigravityHooks(path.join(pluginDir, "hooks.json"), ctx.repoRoot, ctx.runtime)
         );
       }
       if (ctx.withMcp) {
@@ -572,7 +578,8 @@ export const antigravityAdapter: AgentAdapter = {
           inspectMcpServerConfig(
             path.join(pluginDir, "mcp_config.json"),
             ctx.repoRoot,
-            "Antigravity plugin mcp_config.json"
+            "Antigravity plugin mcp_config.json",
+            ctx.runtime
           )
         );
       }

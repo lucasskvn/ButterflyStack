@@ -206,10 +206,18 @@ export const cursorAdapter: AgentAdapter = {
       ),
       installCursorMdc(paths.ruleFile, rulesBody, ctx.dryRun),
       ...(ctx.withHooks
-        ? [installCursorHooks(paths.hooksFile, ctx.repoRoot, ctx.dryRun)]
+        ? [installCursorHooks(paths.hooksFile, ctx.repoRoot, ctx.dryRun, ctx.runtime)]
         : []),
       ...(ctx.withMcp
-        ? [installMcpServerConfig(paths.mcpFile, ctx.repoRoot, ctx.dryRun, "Cursor mcp.json")]
+        ? [
+            installMcpServerConfig(
+              paths.mcpFile,
+              ctx.repoRoot,
+              ctx.dryRun,
+              "Cursor mcp.json",
+              ctx.runtime
+            ),
+          ]
         : []),
     ];
 
@@ -253,9 +261,9 @@ export const cursorAdapter: AgentAdapter = {
     const checks: DoctorCheck[] = [
       ...inspectSkillsInDir(ctx.repoRoot, skills, paths.skillsDir),
       inspectCursorMdc(paths.ruleFile),
-      ...(ctx.withHooks ? [inspectCursorHooks(paths.hooksFile, ctx.repoRoot)] : []),
+      ...(ctx.withHooks ? [inspectCursorHooks(paths.hooksFile, ctx.repoRoot, ctx.runtime)] : []),
       ...(ctx.withMcp
-        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Cursor mcp.json")]
+        ? [inspectMcpServerConfig(paths.mcpFile, ctx.repoRoot, "Cursor mcp.json", ctx.runtime)]
         : []),
     ];
 

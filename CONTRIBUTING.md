@@ -11,6 +11,8 @@ Verify your local setup first:
 
 ```bash
 bun run check
+# or with Node.js 24+:
+npm run check
 ```
 
 ## Coding & Architecture Standards
@@ -19,7 +21,7 @@ ButterflyStack practices the same engineering protocol defined in [`principles/c
 
 1. **Zero external runtime dependencies (`[dependency-discipline]`):** Use only built-in Node (`node:*`) and standard TypeScript/JavaScript APIs in `packages/`.
 2. **Strictly erasable ESM TypeScript:** Code must execute directly under both **Bun 1.4+** and **Node.js 24+** (`import type` for type-only imports, explicit `.ts` relative extensions, no `enum`, no `namespace`, no parameter properties).
-3. **Zero inline comments (`[no-inline-comments]`):** Refactor unclear logic into well-named functions instead of leaving inline comments or `TODO`s (`bun run slop-scan -- --strict` enforces this).
+3. **Zero inline comments (`[no-inline-comments]`):** Refactor unclear logic into well-named functions instead of leaving inline comments or `TODO`s (`node packages/cli/src/index.ts slop-scan --strict` enforces this).
 4. **Minimal & DRY (`[subtract-before-you-add]`, `[single-source-of-truth]`):** Keep diffs scoped (`[strict-scope]`) and consolidate shared logic rather than duplicating helpers or adding speculative abstractions.
 5. **Respect token & line budgets:**
    - `principles/core.md` must stay plain Markdown `<= 6,000` bytes (LF-normalized).
@@ -44,8 +46,8 @@ Run all four checks after your final edit and include the results in your pull r
 
 ```bash
 bun run check
-bun run slop-scan -- --strict
-node packages/cli/src/index.ts validate --json
+npm run check
+node packages/cli/src/index.ts slop-scan --strict
 npm pack --dry-run
 ```
 
